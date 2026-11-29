@@ -1,0 +1,14 @@
+; Sit at the 6-bot AI room and watch a hand
+; table ai6
+; timeout 300
+wait "D/C/W/M" 10
+key "SHIFT LOCK"
+type D
+wait "Welcome" 90
+sleep 12
+dump
+sleep 10
+dump
+sleep 10
+dump
+pass

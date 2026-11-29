@@ -1,0 +1,45 @@
+; The 24x24 program: sit at the 6-bot AI room and play hands, taking each turn's default
+; table ai6
+
+; timeout 900
+; realtime
+wait "D/C/W/M" 10
+key "SHIFT LOCK"
+type D
+wait "Welcome" 90
+wait "Fold" 120
+sleep 1
+dump
+type \r
+sleep 2
+wait "Fold" 120
+sleep 1
+dump
+type \r
+sleep 2
+wait "Fold" 120
+sleep 1
+dump
+type \r
+sleep 2
+wait "Fold" 120
+sleep 1
+dump
+type \r
+sleep 2
+wait "Fold" 120
+sleep 1
+dump
+type \r
+sleep 2
+wait "Fold" 120
+sleep 1
+dump
+type \r
+sleep 2
+wait "won" 200
+sleep 1
+dump
+sleep 15
+dump
+pass
