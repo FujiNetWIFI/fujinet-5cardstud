@@ -40,6 +40,34 @@ extern unsigned char redrawGameScreen;
 #define CARD_W 2
 #endif
 
+// Seat layout hooks, for a platform whose screen isn't the 40+ columns the
+// defaults assume (see src/osic1p/vars.h):
+//   WIDE_SEATS  the player's own seat has its label and purse below the
+//               cards, rather than squeezed beside them
+//   SHOW_MOVES  each seat shows its player's last move beside the bet
+//   SEAT_YOU_AS_PLAYER  the player's seat is a purse row and a name row like
+//               every other
+//   MOVE_GAP    columns between the moves on the status bar
+#ifndef WIDE_SEATS
+#if WIDTH>=40
+#define WIDE_SEATS 1
+#else
+#define WIDE_SEATS 0
+#endif
+#endif
+
+#ifndef SHOW_MOVES
+#if WIDTH>=40
+#define SHOW_MOVES 1
+#else
+#define SHOW_MOVES 0
+#endif
+#endif
+
+#ifndef MOVE_GAP
+#define MOVE_GAP 2
+#endif
+
 // Screen columns for a card offset given in half-card steps of a 2-wide card
 #ifndef CARD_SPREAD
 #define CARD_SPREAD(n) (n)
@@ -110,7 +138,11 @@ void drawNamePurse() {
     if (playerDir[i]<0)
       x+=CARD_W-1;
 
+#ifdef SEAT_YOU_AS_PLAYER
+    if (1) {
+#else
     if (i>0 || state.viewing) {
+#endif
       xx=x;
 
       // Reverse print right side players
@@ -132,7 +164,7 @@ void drawNamePurse() {
       }
     } else {
       // Draw YOU player name
-      #if WIDTH>=40
+      #if WIDE_SEATS
         drawText(x-5, playerY[i]+2, (const char *)TXT(" YOU", " You"));
       #else
         // Squeezed for horizontal space, so shift above cards
@@ -145,8 +177,9 @@ void drawNamePurse() {
     y--;
 
     // Override Purse position for YOU player
+#ifndef SEAT_YOU_AS_PLAYER
     if (i==0) {
-      #if WIDTH>=40
+      #if WIDE_SEATS
         x-=2;
         y+=3;
       #else
@@ -154,6 +187,7 @@ void drawNamePurse() {
         y+=1;
       #endif
     }
+#endif
 
     itoa(state.players[i].purse, tempBuffer, 10);
 
@@ -190,7 +224,7 @@ void drawBets() {
       drawChip(x-1,y );
     } 
 
-    #if WIDTH>=40
+    #if SHOW_MOVES
     // Draw Move
     x= playerX[i]+playerBetX[i];
     y--;
@@ -439,7 +473,7 @@ void animateChipsToPotOnRoundEnd() {
   pause(50);
 
   // Hide moves
-  #if WIDTH>=40
+  #if SHOW_MOVES
   for (i=0;i<state.playerCount;i++) {
     y = playerY[i]+playerBetY[i];
     x = playerX[i]+playerBetX[i];
@@ -532,7 +566,7 @@ void requestPlayerMove() {
   for (i=0;i<state.validMoveCount;i++) {
     moveLoc[i] = x;
     drawStatusTextAt(x, state.validMoves[i].name);
-    x += 2 + (unsigned char)strlen(state.validMoves[i].name);
+    x += MOVE_GAP + (unsigned char)strlen(state.validMoves[i].name);
   }
 
   // Prepare the countdown timer

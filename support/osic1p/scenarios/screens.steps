@@ -1,0 +1,23 @@
+; The screens a hand doesn't show: help, the name entry, the in-game menu and
+; leaving the table (run it on either layout's disk)
+; table ai6
+; name RIG
+; timeout 400
+wait "D/C/W/M" 10
+key "SHIFT LOCK"
+type D
+wait "Waiting on" 120
+sleep 3
+key ESC 0.15
+sleep 3
+dump
+key H 0.15
+sleep 3
+dump
+type \r
+sleep 3
+dump
+key ESC 0.15
+sleep 5
+dump
+pass

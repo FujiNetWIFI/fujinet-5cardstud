@@ -1,0 +1,11 @@
+; Boot, the welcome screen and the table list
+; timeout 240
+wait "D/C/W/M" 10
+key "SHIFT LOCK"
+type D
+wait "Welcome" 90
+dump
+wait "Choose a table" 90
+sleep 2
+dump
+pass

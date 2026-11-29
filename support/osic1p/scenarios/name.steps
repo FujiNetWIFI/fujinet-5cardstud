@@ -1,0 +1,23 @@
+; The name entry (no name saved), then the table list, then Q: the game quits to the ROM
+; name
+; prefs 1
+; timeout 300
+wait "D/C/W/M" 10
+key "SHIFT LOCK"
+type D
+wait "Enter your name" 90
+type TOM
+sleep 1
+key "RUB OUT" 0.15
+sleep 1
+type OM
+sleep 1
+dump
+type \r
+wait "Choose a table" 90
+sleep 1
+dump
+type Q
+wait "D/C/W/M" 60
+dump
+pass

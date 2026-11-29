@@ -35,7 +35,40 @@ unsigned char y_bump = 1;
 #define CLEAR_BUMP
 #endif
 
+#ifndef TABLE_LEFT
 #define TABLE_LEFT (WIDTH/2-13)
+#endif
+
+// The table list's columns, for a screen too narrow or short for the usual:
+// where the right edge of the players column and its header are, the "*"
+// that marks a full table, the width of the rule under the header, and the
+// rows of the title and of the empty list's message
+#ifndef TABLE_RIGHT
+#define TABLE_RIGHT (TABLE_LEFT+26)
+#endif
+#ifndef TABLE_PLAYERS_HDR
+#define TABLE_PLAYERS_HDR (TABLE_LEFT+19)
+#endif
+#ifndef TABLE_STAR
+#define TABLE_STAR (TABLE_LEFT+24)
+#endif
+#ifndef TABLE_WIDTH
+#define TABLE_WIDTH 26
+#endif
+#ifndef TABLE_TITLE_ROW
+#define TABLE_TITLE_ROW 3
+#endif
+#ifndef TABLE_EMPTY_ROW
+#define TABLE_EMPTY_ROW 12
+#endif
+
+// The rows "Please wait" and its progress dots sit on when leaving a table
+#ifndef LEAVING_ROW
+#define LEAVING_ROW 10
+#endif
+#ifndef LEAVING_PROGRESS_ROW
+#define LEAVING_PROGRESS_ROW 12
+#endif
 
 // For limited height scenarios, set this (e.g. to 3) in platform specific vars.h
 #ifndef TABLE_TOP
@@ -70,6 +103,13 @@ void centerText(unsigned char y, const char * text) {
 
 /// @brief Convenience function to draw status text centered
 void centerStatusText(const char * text) {
+#ifdef NARROW_STATUS
+  // Wider than the bar: drawStatusText() wraps it
+  if (strlen(text) >= WIDTH) {
+    drawStatusText(text);
+    return;
+  }
+#endif
   clearStatusBar();
   drawStatusTextAt((unsigned char)((WIDTH-strlen(text))>>1),text);
 }
@@ -93,10 +133,35 @@ void showHelpScreen() {
   
   centerText(HOW_TO_PLAY_ROW_START,TXT("HOW TO PLAY 5 CARD STUD", "How to play 5 Card Stud"));
   y=HOW_TO_PLAY_ROW_START+1;
+#ifdef HELP_TIGHT
+  // No room for a blank line after the title
+  y--;
+#endif
   
   #ifndef SKIP_FIRST_BUMP
   BUMP_LINE
   #endif
+#ifdef HELP_NARROW
+                  //123456789012345678901234
+  y++;centerText(y, "Each player gets 5 cards");
+  y++;centerText(y, "over four rounds. Every");
+  y++;centerText(y, "round you may bet, call");
+  y++;centerText(y, "or raise to stay in.");
+  y+=2;
+
+  centerText(y, "Moves");
+  y++;centerText(y, "Fold  - quit the hand");
+  y++;centerText(y, "Check - free pass");
+  y++;centerText(y, "Bet/Raise - add chips");
+  y++;centerText(y, "Call  - match the bet");
+  y+=2;
+
+  centerText(y, "Keys");
+  y++;centerText(y, ", and .  left and right");
+  y++;centerText(y, "U and D  up and down");
+  y++;centerText(y, "RETURN  choose");
+  y++;centerText(y, "ESC  menu");
+#else
                   //12345678901234567890123456789012
   y++;centerText(y, TXT("PLAYERS ARE DEALT 5 CARDS OVER", "Players are dealt 5 cards over"));
   y++;centerText(y, TXT("FOUR ROUNDS.  IN EVERY ROUND, ", "four rounds.  In every round, "));
@@ -111,6 +176,8 @@ void showHelpScreen() {
   y++;centerText(y, TXT("BET / - INCREASE BET. OTHERS ", "Bet / - Increase bet. Others "));
   y++;centerText(y, TXT("RAISE   MUST CALL TO STAY IN ", "Raise   must call to stay in "));BUMP_LINE
   y++;centerText(y, TXT("CALL  - MATCH THE CURRENT BET", "Call  - Match the current bet"));
+
+#endif
 
   CLEAR_BUMP
 
@@ -325,10 +392,10 @@ void showTableSelectionScreen() {
 
     resetScreenWithBorder();
     
-    centerText(3, TXT("CHOOSE A TABLE TO JOIN", "Choose a table to join"));
+    centerText(TABLE_TITLE_ROW, TXT("CHOOSE A TABLE TO JOIN", "Choose a table to join"));
     drawText(TABLE_LEFT,TABLE_TOP, TXT("TABLE", "Table"));
-    drawText(TABLE_LEFT+19,TABLE_TOP, TXT("PLAYERS", "Players"));
-    drawLine(TABLE_LEFT,TABLE_TOP+1,26);
+    drawText(TABLE_PLAYERS_HDR,TABLE_TOP, TXT("PLAYERS", "Players"));
+    drawLine(TABLE_LEFT,TABLE_TOP+1,TABLE_WIDTH);
     
     drawBuffer();
     waitvsync();
@@ -349,14 +416,14 @@ void showTableSelectionScreen() {
             table->name[j]-=32;
 #endif
         drawText(TABLE_LEFT,TABLE_TOP+2+i*TABLE_ROW_HEIGHT, table->name);
-        drawText((unsigned char)(TABLE_LEFT+26-strlen(table->players)), TABLE_TOP+2+i*TABLE_ROW_HEIGHT, table->players);
+        drawText((unsigned char)(TABLE_RIGHT-strlen(table->players)), TABLE_TOP+2+i*TABLE_ROW_HEIGHT, table->players);
         
         if (table->players[0]>'0') {
-          drawText((unsigned char)(TABLE_LEFT+24-strlen(table->players)), TABLE_TOP+2+i*TABLE_ROW_HEIGHT, "*");  
+          drawText((unsigned char)(TABLE_STAR-strlen(table->players)), TABLE_TOP+2+i*TABLE_ROW_HEIGHT, "*");  
         }
       }
     } else {
-      centerText(12, TXT("NO TABLES ARE AVAILABLE", "No tables are available"));
+      centerText(TABLE_EMPTY_ROW, TXT("NO TABLES ARE AVAILABLE", "No tables are available"));
     }
     
     //drawStatusText(" R+EFRESH  H+ELP  C+OLOR  S+OUND  Q+UIT");
@@ -625,12 +692,12 @@ void showInGameMenuScreen() {
         case 'q':
         case 'Q':
           resetScreenWithBorder();
-          centerText(10, TXT("PLEASE WAIT", "Please wait"));
+          centerText(LEAVING_ROW, TXT("PLEASE WAIT", "Please wait"));
           drawBuffer();
 
           // Inform server player is leaving
           apiCall("leave");
-          progressAnim(12);
+          progressAnim(LEAVING_PROGRESS_ROW);
           
           //  Clear server app key in case of reboot
           write_appkey(AK_LOBBY_CREATOR_ID, AK_LOBBY_APP_ID, AK_LOBBY_KEY_SERVER, (uint8_t *) "");
