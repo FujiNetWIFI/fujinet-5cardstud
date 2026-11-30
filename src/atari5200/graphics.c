@@ -55,6 +55,7 @@
 #define GTIAPAL REG(0xC014)
 #define PRIOR   REG(0xC01B)
 #define GRACTL  REG(0xC01D)
+#define CONSOL  REG(0xC01F)
 #define PMBASE  REG(0xD407)
 #define CHBASE  REG(0xD409)
 
@@ -342,6 +343,11 @@ static void applyTheme(void)
  */
 void initGraphics()
 {
+    /* Bit 2 powers the sticks' pots, which the crt0 cleared: without it a
+     * real console reads them as held down (emulators don't care). Bits 0-1
+     * select controller 1. */
+    CONSOL = 0x04;
+
     pal = (GTIAPAL & 0x0E) == 0;
 
     memset(scrWork, 0, SCREEN_SIZE);
