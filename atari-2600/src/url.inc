@@ -39,9 +39,12 @@ BLDURL: lda     #'N'
         sta     FNTX
         lda     #':'
         sta     FNTX
-        ldx     #(UENDPT)&$FF
-        ldy     #(UENDPT)>>8
-        jsr     UPUT
+; The server, from the cartridge's third path buffer: cdname puts the lobby's
+; there when the lobby joined us to a table, and the baked-in one when it did
+; not.
+        lda     #FP_SEL2
+        jsr     FNWSEL
+        jsr     FNWRAW
 
         lda     CDREQ
         cmp     #RQTABLE
@@ -91,8 +94,6 @@ BUQ:    ldx     #(UQTAB)&$FF
         ldx     #(UQBIN)&$FF
         ldy     #(UQBIN)>>8
         jmp     UPUT
-
-        INCLUDE "../build/endpoint.inc"
 
 UTABLS: DB      "tables?bin=1",0
 USTATE: DB      "state",0

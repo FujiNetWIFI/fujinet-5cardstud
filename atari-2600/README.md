@@ -426,3 +426,25 @@ hole card masked:
   one-pixel-wide window.
 - **Dealing animations.** No sibling under 40 columns has them; a per-round
   click stands in.
+
+## The lobby handoff
+
+The lobby writes the joined table's server url, `<server>/?table=<id>`, to
+appkey creator 1, app 1, key 1 (the game's own key, `AKSRV`) and boots us. The
+username is key 0, shared by every game.
+
+`cdname` reads both at start-up (`SRVSET`). With a table in the key it goes
+straight to `ENGCOLD`, as the list's own join does, and never shows the
+client's list. The server in the key goes into the cartridge's third path
+buffer, which is where `BLDURL` streams the server from; with no key (or an
+empty one) it gets the baked-in `ENDPOINT` instead, so a build that talks to
+one server still follows a lobby that lists another. A space in the username
+goes out as `+`, as the C client sends it.
+
+LEAVE goes by way of `cdname` (`ENCLRK`) first and empties the key, or a reboot
+would sit us back down at the table we left. The client's own list never
+writes it.
+
+`emu/handoff.lua` checks the lot against a staged key file, with the build
+baked to a dead server: seated with no list, polls reach the lobby's server,
+LEAVE lands in the list and empties the key.
