@@ -58,8 +58,6 @@ LHALT:  jmp     LHALT
 
 LGOT:   jsr     DINIT
         jsr     LDRAW
-        lda     #0
-        sta     VBLANK
         jmp     DLOOP
 
 ; APPVBL -- the kernel's per-frame hook. Walking the red bar down the four

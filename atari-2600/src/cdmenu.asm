@@ -44,8 +44,6 @@ MENTRY: lda     #2
         sta     CDSEL
         sta     CDMHELP
         jsr     MDRAW
-        lda     #0
-        sta     VBLANK
         jmp     DLOOP
 
 APPVBL: jsr     INREPT

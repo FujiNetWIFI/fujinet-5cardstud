@@ -57,8 +57,6 @@ NMENTRY: lda    #2
 ; Ask the cartridge's adapter for the shared username.
         jsr     AKREAD
         bne     NMEDIT          ; no appkey, or an empty one: type it
-        lda     #0
-        sta     VBLANK
         jmp     NMDONE
 
 ; ---------------------------------------------------------------------------
@@ -70,8 +68,6 @@ NMEDIT: lda     #0
         jsr     FNWSEL
         jsr     FNWRST
         jsr     NMDRAW
-        lda     #0
-        sta     VBLANK
         jmp     DLOOP
 
 APPVBL: jsr     INREPT
@@ -291,6 +287,52 @@ NMD6:   lda     #RNFOOT
 ; It also fails outright when no SD card is mounted on the adapter, which is
 ; not a client bug and is why the keyboard is the fallback rather than an
 ; error screen.
+; FNGO -- commit and wait. NOT in the fixed tail any more: the frame engine took
+; its room, and this bank is the only caller.
+;
+; The frames go on, blank, while it spins: without that, an appkey call sent
+; no VSYNC for as long as it took.
+;
+; FNGO -- commit and wait. Returns A = FNE* (0 = the transaction completed).
+;
+; THE RULE EVERY PORT IN THIS FAMILY LEARNED THE HARD WAY: the next sequence
+; number comes from the CART'S OWN persisted ACKSEQ + 1, never from a counter
+; in RAM. A console RESET restarts this client and re-zeroes its variables but
+; does NOT reset the cartridge -- there is no reset line on the connector at
+; all, and the RESET switch is a bit in a RIOT register the cart never sees.
+; A program-local counter would restart at 1, collide with a sequence already
+; answered, and every later transaction would be dropped in silence.
+FNGO:   lda     FNACKS
+        clc
+        adc     #1
+        bne     FNGO1
+        lda     #1              ; 0 is reserved as "never used"
+FNGO1:  sta     FNSEQ
+        ldx     #FR_SEQ
+        jsr     FNRW            ; launching it is this single commit
+        lda     FNTMO
+        sta     FNCNT
+FNGO2:  ldy     #0
+FNGO3:  ldx     #0
+        ; ACKSEQ is published LAST, after the reply, its length and the error
+        ; code are all in place, so a match means everything behind it is
+        ; already readable.
+FNGO4:  jsr     FNFCHK          ; the frames go on, blank, while this spins
+        lda     FNACKS
+        cmp     FNSEQ
+        beq     FNGO5
+        dex
+        bne     FNGO4
+        dey
+        bne     FNGO3
+        dec     FNCNT
+        bne     FNGO2
+        lda     #FNEWAIT
+        rts
+FNGO5:  lda     FNERR
+        rts
+
+
 AKOPEN: pha
         lda     #FNDEVF
         sta     FNDEV

@@ -198,10 +198,10 @@ NFDRAW: jmp     DFRAME
 ; ---------------------------------------------------------------------------
 ; NPGO -- FNGO, paced by the display instead of by a spin loop.
 ;
-; The fixed tail's FNGO waits on ACKSEQ in a three-deep counted loop with the
-; screen dead. It cannot be changed there -- the tail has eight spare bytes and
-; it is shared with cdname, which has no picture to keep during an appkey
-; call -- so this is its twin, assembled into the one bank that polls.
+; cdname's FNGO waits on ACKSEQ in a three-deep counted loop, with blank
+; frames (FNFCHK) and no picture, which an appkey call has none to keep. This
+; is its twin, assembled into the one bank that polls, and it keeps the
+; picture instead.
 ;
 ; The launch is identical and has to be: the next sequence number comes from
 ; the CART'S OWN persisted ACKSEQ + 1, never from a counter in RAM, because a
@@ -296,18 +296,19 @@ APRD:   jsr     NREAD
 ; wipe a window the caller may still be rendering the last good reply from.
 APRD1:  jmp     VALID8
 
-; CDWAIT -- one frame, roughly. A plain counted delay, used only where the
-; screen is blanked anyway: there is no vertical-blank interrupt on this
-; console, and the lobby's fetches have no picture to keep.
+; CDWAIT -- one frame of waiting, with the screen blank. Used only where there
+; is no picture to keep: the lobby's fetches and /leave happen on a screen
+; change.
 ;
-; IT CLOBBERS X AND Y, because it counts in them. Battleship's first caller
-; counted its own repeats in Y as well, so every wait ran 256 times over --
-; seventy seconds where seventeen milliseconds were meant, which looks exactly
-; like a server that never answers.
-CDWAIT: ldx     #16             ; ~17ms at 1.19MHz
-CDW1:   ldy     #0
-CDW2:   dey
-        bne     CDW2
-        dex
-        bne     CDW1
+; It RUNS THE FRAME ENGINE and does not spin, which is the point: the old
+; counted delay sent no VSYNC at all, so a /tables fetch rolled the picture for
+; as long as the round trip took. A frame boundary here is a blank frame's end
+; (FNFCHK starts the next one). FNFCHK keeps X and Y, so nothing this used to
+; clobber is clobbered any more.
+CDWAIT: jsr     FNFCHK
+        lda     FRMPH
+        beq     CDWAIT          ; the mark: the frame turns blank
+CDWAI2: jsr     FNFCHK
+        lda     FRMPH
+        bne     CDWAI2          ; its end: the next frame began
         rts

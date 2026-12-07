@@ -68,6 +68,9 @@ CDCOLD: sei
 ; lastResult.
         lda     #ENCOLD
         sta     CDENT
+; The first FNFCHK must find the timer expired, so the first blank frame
+; starts the engine: the console's RIOT comes up in any state.
+        sta     TIM1T
         lda     #FNAM1
         sta     FNRSEL+FH_ARM1
         lda     #FNAM2
