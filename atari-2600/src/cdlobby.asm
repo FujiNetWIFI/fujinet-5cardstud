@@ -94,8 +94,6 @@ LWARM:  jsr     DINIT
         sta     CDSEL
         jsr     LDRAW           ; the WHOLE list. LDSEL is the cursor only and
                                 ;   FNCLS above has just blanked every row.
-        lda     #0
-        sta     VBLANK
         jmp     DLOOP
 
 ; ---------------------------------------------------------------------------

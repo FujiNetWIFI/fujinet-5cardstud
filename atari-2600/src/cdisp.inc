@@ -65,37 +65,34 @@ TLINES  EQU     FNTROW*FNTCLH   ; 126 scanlines of text
         ERROR   "the seam line's DEX assumes RSEAT0 = 1"
         ENDIF
 
-; NTSC: 3 vsync + 37 vblank + 192 visible + 30 overscan = 262.
+; NTSC: 3 vsync + 37 vblank + 192 visible + 30 overscan = 262. NEWFRM's own
+; WSYNC is the thirtieth overscan line.
 VBLINES EQU     37
-OSLINES EQU     30
+OSLINES EQU     29
 PADLINE EQU     (192-TLINES)/2  ; 33 above and below
 
-; THE BLANKED BANDS ARE TIMED, NOT COUNTED, and that is not a refinement --
-; counting them is what made the picture jump.
+; THE VBLANK IS TIMED, NOT COUNTED, and the frame ENDS INSIDE THE NEXT ONE'S
+; BLANKING: DFRAME finishes with NEWFRM, which gives the VSYNC and starts the
+; timer, and returns. Whatever the caller does before calling DFRAME again --
+; a transaction's setup, the URL, a reply check, a bank switch -- is spent
+; against that timer instead of being added to the frame. The old DFRAME began
+; with the VSYNC, so every such gap made the frame that followed it late: a
+; poll was six or seven jumps, and a /tables fetch or /leave sent no VSYNC at
+; all for as long as it took.
 ;
-; The old loop burned VBLINES scanlines on WSYNC and THEN called APPVBL, so
-; whatever the hook did was ADDED to the frame instead of spent inside it. A
-; frame measured 265 scanlines rather than 262 just from scanning the input,
-; wandered between 262, 264 and 265 depending on what the hook touched, and
-; reached 413 on the frame a SELECT press recomposed the seats. Every one of
-; those is a different vertical position on the screen.
+; The timer runs to a MARK, VBTMIN short of the picture. DFRAME draws the
+; picture only if everything has finished by then; otherwise the frame stays
+; blank (FNFCHK, in the tail, times its end and starts the next one), and the
+; picture comes a frame later. A blank frame is a blink at worst. A late or
+; missing VSYNC is a jump or a roll.
 ;
-; So the two blanked bands set the RIOT's 64-cycle timer, do their work, and
-; then wait out whatever is left of it. The hook now runs INSIDE the vblank
-; and costs the frame nothing at all, as long as it fits.
+; THE BUDGET IS THEREFORE 34 TICKS, 2176 CYCLES, FROM THE LAST WSYNC OF
+; THE VSYNC, and it covers the caller's work AND the hook. The picture still
+; starts on line 40.
 ;
-; THE BUDGET IT HAS TO FIT IN IS 37 SCANLINES -- 2812 cycles, and no more.
-; DPADA and DPADB are not spare: they are the green bands, and they are
-; visible. Work that overruns still lengthens the frame, and the frame still
-; jumps; it is just that almost nothing overruns now.
-;
-; The two counts are in 64-cycle units and are one less than the arithmetic
-; suggests, because the timer has to expire INSIDE the last line rather than
-; on its boundary -- at 43 it lands 36 cycles into scanline 36 of 37, and the
-; WSYNC that follows takes the band to exactly 37. They were confirmed by
-; histogramming VSYNC-to-VSYNC with emu/blank.lua, not derived.
-VBTIM   EQU     43              ; ~37 scanlines of vblank
-OSTIM   EQU     35              ; ~30 scanlines of overscan
+; Anything that can run long without calling DFRAME has to call FNFCHK
+; (FNENDR and the waits do), or the blank frame it should have become is timed
+; from too late.
 
 ; The green side border. The playfield is 40 pixels of four clocks; PF0 is
 ; pixels 0-3 in its HIGH nibble and PF1 pixels 4-11 drawn MSB first, so $F0 in
@@ -172,42 +169,44 @@ DLOOP:  jsr     DFRAME
 ; SAVSP has been restored -- the same rule the kernel already lives by, one
 ; level further out.
 DFRAME:
-        lda     #2
-        sta     VSYNC
-        sta     WSYNC
-        sta     WSYNC
-        sta     WSYNC
-        lda     #0
-        sta     VSYNC
-
-        lda     #2
-        sta     VBLANK
-        lda     #VBTIM
-        sta     TIM64T
 ; The client's per-frame hook, called while the screen is still blanked and
 ; the raster is nowhere near the text. Input scanning belongs here; so does
 ; STARTING a transaction, which is a bank switch out of this loop -- the bank
 ; that talks keeps the picture alive by calling DFRAME below, one frame per
 ; wait, rather than by returning here.
 ;
-; It runs ON the clock the store above started, so the frame does not grow by
-; what it does. See VBTIM for the 2812 cycles it has to fit in.
+; It runs on the clock NEWFRM started, together with whatever the caller did
+; since DFRAME last returned. See VBTIM for the 2176 cycles all of it has to
+; fit in.
         inc     CDFRAME
         jsr     APPVBL
 
-; Wait out the rest of the band, then land the unblank on a LINE BOUNDARY.
-; Both halves matter. The timer is what makes the band a fixed length whatever
-; APPVBL did; the WSYNC is what keeps VBLANK from being cleared mid-scanline,
-; which used to bring the first visible line up black for its first forty
-; pixels and green for the rest -- a visible notch in the top left corner.
-;
+; Done by the mark? Then wait it out and draw. Not done -- or a blank frame is
+; still running out, which is what a start-up or a long transaction leaves --
+; then FNFCHK carries the frames on blank until the clock is fresh, and the
+; picture is drawn in the frame that follows.
+DFRUN:  bit     TIMINT
+        bmi     DFBLK           ; the work ran past the mark
+        lda     FRMPH
+        beq     DFWT
+DFBLK:  jsr     FNFCHK
+        jmp     DFRUN
+
 ; TIMINT, not INTIM. Past zero the timer does not stop: it free-runs at a tick
 ; a cycle, and a seven-cycle `lda INTIM / bne` walks over the single cycle it
 ; reads zero on again and again. Polling INTIM cost an overrunning frame 290
 ; scanlines where the work itself was 151. TIMINT's bit 7 LATCHES on the
-; underflow and stays latched, so an overrun costs exactly the overrun.
-DVBLP:  bit     TIMINT
-        bpl     DVBLP
+; underflow and stays latched.
+DFWT:   bit     TIMINT
+        bpl     DFWT
+        lda     #VBTMIN
+        sta     TIM64T
+DFWT2:  bit     TIMINT
+        bpl     DFWT2
+; Land the unblank on a LINE BOUNDARY. The timer is what makes the band a
+; fixed length whatever the hook did; the WSYNC is what keeps VBLANK from
+; being cleared mid-scanline, which used to bring the first visible line up
+; black for its first forty pixels and green for the rest.
         sta     WSYNC
         lda     #0
         sta     VBLANK
@@ -346,15 +345,15 @@ DPADB:  sta     WSYNC
 
         lda     #2
         sta     VBLANK
-        lda     #OSTIM
-        sta     TIM64T
-DOSLP:  bit     TIMINT
-        bpl     DOSLP
-        sta     WSYNC
-; Returns with VBLANK SET, which is what makes DFRAME safe to call from a bank
-; that is going to do a few hundred cycles of work before the next one: the
-; gap is blanked rather than showing the raster free-running.
-        rts
+        ldx     #OSLINES
+DOSLP:  sta     WSYNC
+        dex
+        bne     DOSLP
+; The frame ends here, and the next one begins: NEWFRM's own WSYNC is the
+; thirtieth overscan line. It returns with VBLANK SET and the clock running,
+; which is what makes DFRAME safe to call from a bank that is going to do a
+; few hundred cycles of work before the next one.
+        jmp     NEWFRM
 
 ; The chrome rows' ink colour, OUT OF LINE. The seat path is the one with no
 ; cycles left, so it gets the fall-through and the bottom bar pays the three

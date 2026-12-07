@@ -186,6 +186,16 @@ CDIDX   EQU     $84             ; a render loop's index. Its own cell because
                                 ;   the screen.
 CDTMP   EQU     $85             ; scratch. SHORT-LIVED means exactly that: any
                                 ;   routine you call may clobber it.
+; THE FRAME ENGINE (NEWFRM and FNFCHK, in the fixed tail; DFRAME in cdisp.inc).
+; VBTIM is TIM64T from the end of VSYNC to the end of line 39 (the unblank is
+; the WSYNC after it, on line 40). The timer is run to a MARK, VBTMIN short of
+; the picture: work that is done by then gets its picture, work that is not
+; keeps the frame blank (FNFCHK) and the picture waits for the next one. The
+; picture is never late and VSYNC never stops, which is what a TV needs.
+FRMPH   EQU     $8C             ; 1 while a blank frame runs out (FNFCHK)
+VBTIM   EQU     43              ; TIM64T from line 3 to the end of line 39
+VBTMIN  EQU     9               ; its last stretch, kept for DFRAME: the mark
+BLKT    EQU     17              ; T1024T from the mark to a blank frame's end
 INRPT   EQU     $8D             ; INREPT's auto-repeat countdown
 CDDGT   EQU     $8E             ; CDDEC's digit in bits 0-3, and its
                                 ;   leading-zero latch in bit 7

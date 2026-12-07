@@ -113,8 +113,8 @@ BANKS="cdlobby cdgame cdnet cdmenu cdname cdcomp"
 # those by hand.
 assemble cdtail
 python3 tools/mktail.py build/cdtail.lst \
-    FNRW,FNARM,FNCHK,FNBEG,FNPB,FNPW,FNGO,FNACK,\
-FNROWA,FNCHR,FNENDR,FNSPC > build/tail.inc
+    FNRW,FNARM,FNCHK,FNBEG,FNPB,FNPW,FNACK,\
+FNROWA,FNCHR,FNENDR,FNSPC,NEWFRM,FNFCHK > build/tail.inc
 cat build/tail.inc | tail -1 | sed 's/^; */  tail: /'
 
 parts=()

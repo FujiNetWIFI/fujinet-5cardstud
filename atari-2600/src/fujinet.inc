@@ -154,7 +154,6 @@ FNNPR   EQU     $88
 FNTMO   EQU     $89             ; timeout in ~0.6s quanta
 FNPTRL  EQU     $8A
 FNPTRH  EQU     $8B
-FNPCNT  EQU     $8C             ; bytes written into the current path payload
 INCUR   EQU     $A8             ; input, both halves
 INPREV  EQU     $A9
 

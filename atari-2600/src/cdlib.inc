@@ -25,7 +25,7 @@
 ;   STA/STX/STY, and never an indirect store anywhere, because an indirect
 ;   store performs a read at the address it writes.
 
-; The transport core -- FNRW, FNARM, FNCHK, FNBEG, FNPB, FNPW, FNGO and
+; The transport core -- FNRW, FNARM, FNCHK, FNBEG, FNPB, FNPW and
 ; FNACK -- is NOT here. It lives in the fixed tail (src/cdcore.inc, assembled
 ; by cdtail.asm) and the banks reach it through build/tail.inc.
 ;

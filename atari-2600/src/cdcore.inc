@@ -84,44 +84,6 @@ FNPW:   pha
         sta     FNTX
         rts
 
-; FNGO -- commit and wait. Returns A = FNE* (0 = the transaction completed).
-;
-; THE RULE EVERY PORT IN THIS FAMILY LEARNED THE HARD WAY: the next sequence
-; number comes from the CART'S OWN persisted ACKSEQ + 1, never from a counter
-; in RAM. A console RESET restarts this client and re-zeroes its variables but
-; does NOT reset the cartridge -- there is no reset line on the connector at
-; all, and the RESET switch is a bit in a RIOT register the cart never sees.
-; A program-local counter would restart at 1, collide with a sequence already
-; answered, and every later transaction would be dropped in silence.
-FNGO:   lda     FNACKS
-        clc
-        adc     #1
-        bne     FNGO1
-        lda     #1              ; 0 is reserved as "never used"
-FNGO1:  sta     FNSEQ
-        ldx     #FR_SEQ
-        jsr     FNRW            ; launching it is this single commit
-        lda     FNTMO
-        sta     FNCNT
-FNGO2:  ldy     #0
-FNGO3:  ldx     #0
-        ; ACKSEQ is published LAST, after the reply, its length and the error
-        ; code are all in place, so a match means everything behind it is
-        ; already readable.
-FNGO4:  lda     FNACKS
-        cmp     FNSEQ
-        beq     FNGO5
-        dex
-        bne     FNGO4
-        dey
-        bne     FNGO3
-        dec     FNCNT
-        bne     FNGO2
-        lda     #FNEWAIT
-        rts
-FNGO5:  lda     FNERR
-        rts
-
 ; FNACK -- 0 on success, FNENAK if the server said no.
 FNACK:  lda     FNRCMD
         cmp     #$06
@@ -144,7 +106,12 @@ FNCHR:  sta     FNRSEL+FH_TCHR
         rts
 
 ; FNENDR -- render the composed row.
-FNENDR: lda     #0
+;
+; It is a frame-engine CHECKPOINT: composing is the long work that runs past
+; the mark, and a blank frame has to be timed from the mark, not from whenever
+; the work happens to end.
+FNENDR: jsr     FNFCHK
+        lda     #0
         sta     FNRSEL+FH_TEND
         rts
 
@@ -155,3 +122,36 @@ FNSPC1: lda     #' '
         dex
         bne     FNSPC1
         rts
+
+; -----------------------------------------------------------------------
+; The frame engine. DFRAME (cdisp.inc, in every bank) does the picture; these
+; two are shared because the waits in every bank have to keep the frames going.
+
+; NEWFRM -- VSYNC and the start of the blanking. The leading WSYNC is the
+; thirtieth line of the overscan DFRAME just ran. Returns with VBLANK set and
+; the timer running to the mark.
+NEWFRM: sta     WSYNC
+        lda     #2
+        sta     VSYNC
+        sta     WSYNC
+        sta     WSYNC
+        sta     WSYNC
+        lda     #0
+        sta     VSYNC
+        lda     #2
+        sta     VBLANK
+        lda     #VBTIM-VBTMIN
+        sta     TIM64T
+        rts
+
+; FNFCHK -- frames through long work. Call it often from anything that can run
+; past the mark. At the mark the frame turns blank and its end is timed; at
+; the end, NEWFRM. Keeps X and Y. A is lost.
+FNFCHK: bit     TIMINT
+        bpl     FNFC9
+        lsr     FRMPH           ; the blank frame is over
+        bcs     NEWFRM
+        inc     FRMPH
+        lda     #BLKT
+        sta     T1024T
+FNFC9:  rts

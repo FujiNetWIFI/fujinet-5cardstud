@@ -184,12 +184,33 @@ work rather than waiting.
 One thing the gate is for: this bank is entered from the lobby as well, and a
 bank has room for one `CDBGT`, not two. `NFRAME` draws for `RQSTATE` and
 `RQMOVE` — the two requests the game bank issues, and the only ones that
-repeat — and keeps the blind delay for the lobby's one-off `RQTABLE` and
+repeat — and keeps a blank frame for the lobby's one-off `RQTABLE` and
 `RQLEAVE`, which happen on a screen change where nobody can see a blank.
+`CDWAIT` runs the frame engine below, so even those keep VSYNC going.
+
+**The frame engine** (`NEWFRM` and `FNFCHK` in the tail, `DFRAME` in
+`cdisp.inc`) is what keeps the picture still through a network call. A frame
+ends inside the next one's blanking: `DFRAME` finishes with `NEWFRM`, which
+gives the VSYNC and starts the timer, and returns. Everything between two
+`DFRAME` calls — a transaction's setup, `BLDURL`, a reply check — runs against
+that timer instead of being added to the frame. The timer runs to a *mark*,
+nine ticks short of the picture; work done by then gets its picture, work that
+is not leaves the frame blank (`FNFCHK` times its end and starts the next
+one). A blank frame is a blink at worst; a late VSYNC is a jump and a missing
+one is a roll. The old `DFRAME` began with the VSYNC, so every gap between two
+calls made the next frame late — a poll was six or seven jumps — and a
+`/tables` fetch, `/leave` or appkey call sent no VSYNC at all until it ended.
+The budget is 34 ticks, 2,176 cycles, for the caller's work *and* the hook.
+`FNENDR`, `FNGO` and `CDWAIT` are the checkpoints; anything that can run long
+without calling `DFRAME` must call `FNFCHK`, or the blank frame is timed from
+too late. `emu/frames.lua` (`make frames`) judges it: every picture on line 40
+of a 262-line frame, every blank frame within six lines of 262, with `ACKSEQ`
+held back like a real cart. Main failed 225 of 1,355 frames; this passes
+1,389 of 1,389.
 
 **`cdcomp` is here for TIMING, not size, which makes it the odd one out.**
 Composing twenty-one rows is about 12,900 cycles and a frame's vblank is
-2,812 — and the vblank is all the blanked time there is, because `DPADA` and
+2,176 (the engine's mark) — and the vblank is all the blanked time there is, because `DPADA` and
 `DPADB` are the visible green bands. So the recompose after a poll could not
 run inside a frame, and running it between frames made that frame about 430
 scanlines instead of 262. What that does is push the *next* picture down the
@@ -208,11 +229,14 @@ a poll that moved a clock digit is invisible, and for a fresh deal reads as
 the cards arriving.
 
 How many chunks per frame is decided by the timer, not a constant: after each
-seat it asks `INTIM` whether there is room for another. `TIMINT` is tested
-**first**, because reading `INTIM` clears the latch `cdisp.inc` is waiting on
-and doing that past zero would cost the frame a few scanlines. As it happens
-two seats never fit — one is about 1,435 cycles and the budget is 2,812 —
-but the check is what makes that a measurement rather than an assumption.
+seat — and before the first chunk — it asks `INTIM` whether there is room for
+another (`CDROOM`). `TIMINT` is tested **first**, because reading `INTIM`
+clears the latch `DFRAME` is waiting on, and a read that lands just past zero
+loses the mark: the SELECT recompose ran 213 scanlines with no VSYNC for as
+long as SELECT was held. So a read above 34 counts as a wrap and sets the latch
+again. As it happens two seats never fit — one is about 1,435 cycles and the
+budget is 2,176 — but the check is what makes that a measurement rather than
+an assumption. The clear of a fresh table (`FNCLS`) is a chunk of its own.
 
 It carries a *copy* of `render.inc` rather than taking it away from bank 1,
 because bank 1 still composes the small things itself — the move bar on a

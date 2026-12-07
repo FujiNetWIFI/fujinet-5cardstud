@@ -67,7 +67,7 @@ CSDONE  EQU     10
 
 ; Ticks of 64 cycles that one more seat needs. A seat is two composed rows and
 ; a card blit; this is measured, and generous, because the cost of being wrong
-; is the frame growing and the jump coming back.
+; is a frame that stays blank (see cdisp.inc), a blink.
 CSROOM  EQU     28
 
 CENTRY: lda     #2
@@ -99,7 +99,14 @@ CLOOP:  jsr     DFRAME
 ; The budget is 37 scanlines, 2,812 cycles, and overrunning it does not get
 ; absorbed -- it pushes the frame's first drawn line down the screen by the
 ; overrun. Everything below is sized against that.
-APPVBL: lda     CCSTEP
+;
+; The clock is NEWFRM's, shared with whatever ran since the last DFRAME -- the
+; handover into this bank is a few hundred cycles of it -- so a chunk starts
+; only if CSROOM ticks are still left before the mark. Otherwise this frame
+; just draws, and the next one has the whole clock.
+APPVBL: jsr     CDROOM
+        bcc     CAWAIT
+        lda     CCSTEP
         bne     CA1
 
 ; The header, and the clear if this is a table we have not drawn before. FNCLS
@@ -109,7 +116,9 @@ APPVBL: lda     CCSTEP
         beq     CAH1
         lda     #0
         sta     CDREDRW
-        jsr     FNCLS
+; The clear is a frame's work of its own: twenty-one rows, and the header
+; behind it ran thirteen scanlines past the mark with no checkpoint to say so.
+        jmp     FNCLS
 CAH1:   jsr     GHEAD
         inc     CCSTEP
         rts
@@ -128,6 +137,7 @@ CA1:    cmp     #CSBAR
         jsr     GBAR
         inc     CCSTEP
 CAX:    rts
+CAWAIT: rts
 CAEND:  lda     #CSDONE
         sta     CCSTEP
         rts
@@ -144,14 +154,34 @@ CASEAT: sec
         lda     CCSTEP
         cmp     #CSBAR
         bcs     CAX2
-        bit     TIMINT
-        bmi     CAX2
-        lda     INTIM
-        cmp     #CSROOM
+        jsr     CDROOM
         bcc     CAX2
         lda     CCSTEP
         jmp     CASEAT
 CAX2:   rts
+
+; CDROOM -- is there room for one more chunk before the mark? C set if so.
+;
+; TIMINT is tested BEFORE INTIM is read, because reading INTIM clears the
+; latch DFRAME waits on, and clearing it past zero loses the mark: the timer
+; free-runs, the latch is not set again until it wraps 256 ticks later, and
+; the frame runs 213 scanlines on with no VSYNC. That window is only the four
+; cycles between the two instructions, and the SELECT recompose, which draws
+; the same frame every time, sat in it for as long as SELECT was held.
+;
+; So the read is checked too: more than the timer was loaded with is a wrap.
+; The latch it cleared is set again, and there is no room.
+CDROOM: bit     TIMINT
+        bmi     CDRNO
+        lda     INTIM
+        cmp     #VBTIM+1
+        bcs     CDRWRAP
+        cmp     #CSROOM
+        rts
+CDRWRAP: lda    #0
+        sta     TIM1T           ; expires at once: the latch is set again
+CDRNO:  clc
+        rts
 
 ; ---------------------------------------------------------------------------
 ; CDBGT -- the background of each row. A copy of cdgame.asm's, because the
