@@ -104,9 +104,9 @@ MHELP:  lda     #1
 ; Leaving is a request, and requests live in BANKNET. It sends /leave and goes
 ; on to the lobby whatever the server says: the seat is given up either way,
 ; and a client that refused to leave because the link hiccuped would be stuck.
-MLEAVE: lda     #ENLEAVE
-        sta     CDENT
-        lda     #BANKNET
+MLEAVE: lda     #ENCLRK         ; the lobby's server key first, or a reboot
+        sta     CDENT           ;   would sit us back down at this table
+        lda     #BANKNAM
         jmp     CDGOTO
 
 ; ---------------------------------------------------------------------------

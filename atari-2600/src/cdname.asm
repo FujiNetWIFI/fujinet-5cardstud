@@ -48,7 +48,11 @@ RNFOOT  EQU     19
 
         ORG     $1000
 
-NMENTRY: lda    #2
+NMENTRY: lda    CDENT
+        cmp     #ENCLRK
+        bne     NMENT1
+        jmp     NMCLR
+NMENT1: lda     #2
         sta     VBLANK
         jsr     DINIT
         jsr     FNCLS
@@ -149,7 +153,23 @@ NMR:    rts
 NMOK:   lda     CDNLEN
         beq     NMR
         jsr     AKWRITE         ; best effort: the table works without it
-NMDONE: lda     #ENTABLE
+NMDONE: jsr     SRVSET
+        bcc     NMTAB
+; The lobby sat us down: straight to that table, as LJOIN does.
+        lda     #ENGCOLD
+        sta     CDENT
+        lda     #BANKGAM
+        jmp     CDGOTO
+NMTAB:  lda     #ENTABLE
+        sta     CDENT
+        lda     #BANKNET
+        jmp     CDGOTO
+
+; Leaving a table the lobby joined: forget it, then /leave.
+NMCLR:  lda     #2
+        sta     VBLANK
+        jsr     AKCLR           ; best effort
+        lda     #ENLEAVE
         sta     CDENT
         lda     #BANKNET
         jmp     CDGOTO
@@ -333,7 +353,9 @@ FNGO5:  lda     FNERR
         rts
 
 
-AKOPEN: pha
+AKOPEN: pha                     ; the mode...
+        txa
+        pha                     ; ...and the key
         lda     #FNDEVF
         sta     FNDEV
         lda     #FCAKOPN
@@ -347,8 +369,8 @@ AKOPEN: pha
         sta     FNTX
         lda     #AKAPP
         sta     FNTX
-        lda     #AKKEY
-        sta     FNTX
+        pla
+        sta     FNTX            ; the key
         pla
         sta     FNTX            ; the mode
         lda     #0
@@ -364,6 +386,7 @@ AKOX:   rts
 ; bytes of console RAM, of which the stack owns the top, cannot hold nine
 ; bytes it does not have to.
 AKREAD: lda     #AKMRD
+        ldx     #AKKEY
         jsr     AKOPEN
         bne     AKBAD
 
@@ -385,10 +408,20 @@ AKREAD: lda     #AKMRD
         lda     #PBNAME
         jsr     FNWSEL
         jsr     FNWRST
+; A space is a '+', as the C client sends it: the lobby's keyboard offers
+; spaces, and a raw one in the URL ends the request.
         ldx     #2
         ldy     #NAMEMAX+1
-        jsr     FNWRPL
-        lda     #0
+AKR1:   lda     FNRPLY,x
+        beq     AKR3
+        cmp     #' '
+        bne     AKR2
+        lda     #'+'
+AKR2:   sta     FNRSEL+FH_PATHC
+        inx
+        dey
+        bne     AKR1
+AKR3:   lda     #0
         rts
 AKBAD:  lda     #$FF
         rts
@@ -396,6 +429,7 @@ AKBAD:  lda     #$FF
 ; AKWRITE -- store what was typed, so the next FujiNet game finds it.
 ; Best effort: a table works perfectly well without the slot being written.
 AKWRITE: lda    #AKMWR
+        ldx     #AKKEY
         jsr     AKOPEN
         bne     AKWX
         lda     #FNDEVF
@@ -412,6 +446,112 @@ AKWRITE: lda    #AKMWR
         jsr     FNWRAW
         jsr     FNGO
 AKWX:   rts
+
+; AKCLR -- empty the lobby's server key, so a reboot does not sit us back down
+; at the table we just left. Best effort.
+AKCLR:  lda     #AKMWR
+        ldx     #AKSRV
+        jsr     AKOPEN
+        bne     AKCX
+        lda     #FNDEVF
+        sta     FNDEV
+        lda     #FCAKWR
+        sta     FNCMD
+        lda     #1
+        sta     FNNPR
+        jsr     FNBEG
+        lda     #0
+        jsr     FNPB            ; a length of nothing
+        jmp     FNGO
+AKCX:   rts
+
+; SRVSET -- the server and the table, the way the lobby left them. C set if
+; the lobby joined us to a table, with its id in PBTABLE. Either way the
+; cartridge's third path buffer ends up holding the server url that BLDURL
+; streams: the lobby's own when it gave one, the baked-in one when it did not.
+;
+; The lobby's value is the server url with "?table=<id>" on the end, which is
+; what the C clients split.
+SRVSET: jsr     SRVREAD
+        tay                     ; 0 = there is one; CDTMP = where its '?' is
+        lda     #FP_SEL2
+        jsr     FNWSEL
+        jsr     FNWRST
+        cpy     #0
+        bne     SRVDEF
+        ldx     #2
+SRV1:   cpx     CDTMP
+        beq     SRV2
+        lda     FNRPLY,x
+        sta     FNRSEL+FH_PATHC
+        inx
+        bne     SRV1
+SRV2:   lda     #PBTABLE
+        jsr     FNWSEL
+        jsr     FNWRST
+        lda     CDTMP
+        clc
+        adc     #7              ; past "?table="
+        tax
+        ldy     #9              ; an id is eight characters and a NUL
+        jsr     FNWRPL
+        sec
+        rts
+SRVDEF: ldy     #0
+SRVD1:  lda     UENDPT,y
+        beq     SRVD2
+        sta     FNRSEL+FH_PATHC
+        iny
+        bne     SRVD1
+SRVD2:  clc
+        rts
+
+; SRVREAD -- the lobby's server key. A = 0 if it holds "<server>?table=<id>",
+; and CDTMP is the offset of its '?' in the reply window.
+SRVREAD: lda    #AKMRD
+        ldx     #AKSRV
+        jsr     AKOPEN
+        bne     SRVBAD
+        lda     #FNDEVF
+        sta     FNDEV
+        lda     #FCAKRD
+        sta     FNCMD
+        lda     #0
+        sta     FNNPR
+        jsr     FNBEG
+        jsr     FNGO
+        bne     SRVBAD
+        jsr     FNACK
+        bne     SRVBAD
+        lda     FNRPLY+0
+        ora     FNRPLY+1
+        beq     SRVBAD          ; nothing written: no lobby, or we left
+        ldx     #1
+SRVQ:   inx
+        beq     SRVBAD
+        lda     FNRPLY,x
+        beq     SRVBAD
+        cmp     #'?'
+        bne     SRVQ
+        stx     CDTMP
+        ldy     #0
+SRVT:   inx
+        lda     FNRPLY,x
+        cmp     UTBL,y
+        bne     SRVBAD
+        iny
+        cpy     #6
+        bne     SRVT
+        lda     FNRPLY+1,x      ; and something after it
+        beq     SRVBAD
+        lda     #0
+        rts
+SRVBAD: lda     #$FF
+        rts
+
+UTBL:   DB      "table="
+
+        INCLUDE "../build/endpoint.inc"
 
 NSTITL: DB      "YOUR NAME",0
 NSCTRL: DB      "OK  DEL SPC",0

@@ -195,5 +195,7 @@ FCAKWR  EQU     $DE
 AKCREAT EQU     1
 AKAPP   EQU     1
 AKKEY   EQU     0
+AKSRV   EQU     1               ; the lobby writes the joined table's server url
+                                ;   here: key = the game's appkey
 AKMRD   EQU     0
 AKMWR   EQU     1

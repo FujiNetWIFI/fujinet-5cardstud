@@ -63,6 +63,8 @@ ENLEAVE EQU     7               ; the menu bank: send /leave, then the lobby
 ENNAME  EQU     8               ; the keyboard
 ENDRAW  EQU     9               ; the compose bank: recompose the whole table
 ENDRSEA EQU     11              ; the compose bank: the eight seats only
+ENCLRK  EQU     12              ; the keyboard bank: clear the lobby's server
+                                ;   key, then on to ENLEAVE
 ENGRUN  EQU     10              ; the table, ALREADY composed -- just run. The
                                 ;   one that comes back from ENDRAW, and the
                                 ;   reason ENGAME cannot be reused: ENGAME
