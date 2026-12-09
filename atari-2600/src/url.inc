@@ -29,8 +29,10 @@ UTXS1:  lda     (FNPTRL),y
         bne     UTXS1
 UTXS2:  rts
 
-; UPUT -- point at the string in X (lo) / Y (hi) and append it.
-UPUT:   jsr     FNSETP
+; UPUT -- point at the string in X (lo) / Y (hi) and append it. A frame
+; checkpoint first: a whole URL is several scanlines of stores.
+UPUT:   jsr     FNFCHK
+        jsr     FNSETP
         jmp     UTXS
 
 ; ---------------------------------------------------------------------------

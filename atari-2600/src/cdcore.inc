@@ -32,21 +32,8 @@ FNRW:   sta     FNRSEL,x
         sta     FNCMT
         rts
 
-; FNARM -- open the decode gate. Two stores, in order, carrying two specific
-; values; nothing in the control page decodes until they arrive.
-FNARM:  lda     #FNAM1
-        sta     FNRSEL+FH_ARM1
-        lda     #FNAM2
-        sta     FNRSEL+FH_ARM2
-        rts
-
-; FNCHK -- Z set if a FujiNet cartridge is answering.
-FNCHK:  lda     FNMAG0
-        cmp     #'F'
-        bne     FNCHK1
-        lda     FNMAG1
-        cmp     #'N'
-FNCHK1: rts
+; FNARM and FNCHK are bank 0's: only the cold start calls them, and CDCOLD
+; sends the arming pair itself.
 
 ; FNBEG -- begin a transaction described by FNDEV / FNCMD / FNNPR.
 ; Rewinds the TX stream LAST, so parameters may be appended immediately.
@@ -105,15 +92,34 @@ FNROWA: sta     FNRSEL+FH_TROW
 FNCHR:  sta     FNRSEL+FH_TCHR
         rts
 
-; FNENDR -- render the composed row.
+; FNENDR -- render the composed row, in colour CDINK. Keeps X and Y.
 ;
 ; It is a frame-engine CHECKPOINT: composing is the long work that runs past
 ; the mark, and a blank frame has to be timed from the mark, not from whenever
 ; the work happens to end.
+;
+; Then it WAITS for the cartridge to take the row: FNBTXG's bit 7 flips once
+; it has. The cart has one row buffer, and a next row begun before it has
+; copied this one out writes over it -- which happens on a real cart while it
+; is rebuilding the kernel's code, and never in MAME, which renders the row on
+; the spot. Not while a transaction is out: the cart defers rows until it is
+; back, so nothing is composed then. At most 256 polls.
 FNENDR: jsr     FNFCHK
-        lda     #0
+        lda     FNBTXG
+        sta     CDGEN
+        lda     CDINK
         sta     FNRSEL+FH_TEND
-        rts
+        lda     FNACKS
+        cmp     FNSEQ
+        bne     FNEN9
+        lda     #0
+        sta     CDGCNT
+FNEN1:  lda     FNBTXG
+        eor     CDGEN
+        bmi     FNEN9
+        dec     CDGCNT
+        bne     FNEN1
+FNEN9:  rts
 
 ; FNSPC -- append A spaces.
 FNSPC:  tax
@@ -124,7 +130,7 @@ FNSPC1: lda     #' '
         rts
 
 ; -----------------------------------------------------------------------
-; The frame engine. DFRAME (cdisp.inc, in every bank) does the picture; these
+; The frame engine. DFRAME (cdisp36.inc, in every bank) does the picture; these
 ; two are shared because the waits in every bank have to keep the frames going.
 
 ; NEWFRM -- VSYNC and the start of the blanking. The leading WSYNC is the

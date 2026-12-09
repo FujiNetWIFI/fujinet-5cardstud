@@ -14,9 +14,10 @@
 -- Requests are caught with a WRITE TAP on CDREQ, not sampled once a frame: a
 -- transaction can start and finish between two frames, and a sampling version
 -- of this test saw only the /tables that followed.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 if os.getenv("DRIVE_LUA") then dofile(os.getenv("DRIVE_LUA")) end
 
-local CDREQ, CDSEL, CDNPLR, BANK = 0x8F, 0xAA, 0xAC, 0x1F0E
+local CDREQ, CDSEL, CDNPLR = 0x8F, 0xAA, 0xAC
 local RQTABLE, RQLEAVE = 0, 3
 local B_GAME, B_MENU, B_LOBBY = 1, 3, 0
 local MILEAVE = 2
@@ -30,15 +31,7 @@ for name, f in pairs(manager.machine.ioport.ports[":SWB"].fields) do
 end
 if not (down and fire and rst) then error("missing an input field") end
 
-local function inked()
-    local c = 0
-    for p = 0, 5 do
-        for i = 0, 127, 3 do
-            if sp:readv_u8(0x1800 + p * 128 + i) ~= 0 then c = c + 1 end
-        end
-    end
-    return c
-end
+local function inked() return K36.inked() end
 
 local function say(f, ...) print("RESETLEAVE: " .. string.format(f, ...)) end
 
@@ -86,7 +79,8 @@ end
 
 _G._rl = emu.add_machine_frame_notifier(function()
     n = n + 1
-    local bank = sp:readv_u8(BANK)
+    if n == 2 then K36.bank() end
+    local bank = K36.bank()
 
     if phase == "wait" then
         if n > 420 and bank == B_GAME and sp:readv_u8(CDNPLR) > 0 then

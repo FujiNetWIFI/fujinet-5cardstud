@@ -11,8 +11,6 @@
         CPU     6502
         INCLUDE "vcs.inc"
 
-PAD3    EQU     $81
-SAVSP   EQU     $82
 
         INCLUDE "fujinet.inc"
         INCLUDE "cddefs.inc"
@@ -27,7 +25,6 @@ CDHASNET EQU    0               ; /leave is BANKNET's, like every request
 RMTITL  EQU     0
 RMITEM0 EQU     3
 NMITEMS EQU     3
-RMHELP0 EQU     9
 
 MIRES   EQU     0               ; resume
 MIHELP  EQU     1               ; how to play
@@ -37,9 +34,9 @@ MILEAVE EQU     2               ; leave the table
 
 MENTRY: lda     #2
         sta     VBLANK
-        jsr     DINIT
+        lda     #CWHITE
+        sta     CDINK
         jsr     FNCLS
-        jsr     CDINKW
         lda     #0
         sta     CDSEL
         sta     CDMHELP
@@ -96,8 +93,6 @@ MAVR:   rts
 
 MHELP:  lda     #1
         sta     CDMHELP
-        lda     #$FF
-        sta     CDBAR
         jsr     FNCLS
         jmp     MDRAW
 
@@ -110,17 +105,14 @@ MLEAVE: lda     #ENCLRK         ; the lobby's server key first, or a reboot
         jmp     CDGOTO
 
 ; ---------------------------------------------------------------------------
+; MDRAW -- the menu: a title, and the items with '>' on the selection, which
+; is what puts the cartridge's red bar under it.
 MDRAW:  lda     CDMHELP
         bne     MDHELP
-
         lda     #RMTITL
-        jsr     FNROWA
         ldx     #(MSTITL)&$FF
         ldy     #(MSTITL)>>8
-        jsr     FNSETP
-        jsr     FNSTRA
-        jsr     FNENDR
-
+        jsr     FNSROW
         lda     #0
         sta     CDIDX
 MD1:    lda     CDIDX
@@ -128,94 +120,79 @@ MD1:    lda     CDIDX
         adc     #RMITEM0
         jsr     FNROWA
         lda     CDIDX
-        asl     a
-        asl     a
-        sta     CDTMP           ; twelve bytes an item
-        asl     a
-        clc
-        adc     CDTMP
-        tax
-        ldy     #FNTCOL
-MD2:    lda     MSITEMS,x
-        sta     FNRSEL+FH_TCHR
-        inx
-        dey
+        cmp     CDSEL
         bne     MD2
+        lda     #'>'
+        bne     MD3             ; always
+MD2:    lda     #' '
+MD3:    jsr     FNCHR
+        ldx     CDIDX
+        lda     MSITEML,x
+        ldy     MSITEMH,x
+        tax
+        jsr     FNSETP
+        jsr     FNSTRA
         jsr     FNENDR
         inc     CDIDX
         lda     CDIDX
         cmp     #NMITEMS
         bne     MD1
-
-        lda     CDSEL
-        clc
-        adc     #RMITEM0
-        sta     CDBAR
         rts
 
-; The help screen: a list of rows in ROM, terminated by a zero length.
-MDHELP: lda     #0
+; MDHELP -- the help screen: rows of text in ROM, one NUL-terminated string a
+; row, an empty one a blank row, and $FF after the last.
+MDHELP: lda     #(MSHELP)&$FF
+        sta     FNPTRL
+        lda     #(MSHELP)>>8
+        sta     FNPTRH
+        lda     #0
         sta     CDIDX
-MDH1:   lda     CDIDX
-        clc
-        adc     #RMHELP0-RMHELP0
-        sta     CDTMP
-        lda     CDIDX
-        asl     a
-        asl     a
-        sta     CDNUM0
-        asl     a
-        clc
-        adc     CDNUM0          ; twelve bytes a row
-        tax
-        lda     MSHELP,x
-        beq     MDH2            ; a zero first byte ends the list
+MDH1:   ldy     #0
+        lda     (FNPTRL),y
+        cmp     #$FF
+        beq     MDH9
         lda     CDIDX
         jsr     FNROWA
-        ldy     #FNTCOL
-MDH1A:  lda     MSHELP,x
-        sta     FNRSEL+FH_TCHR
-        inx
-        dey
-        bne     MDH1A
-        jsr     FNENDR
-        inc     CDIDX
-        lda     CDIDX
-        cmp     #FNTROW
-        bne     MDH1
-MDH2:   rts
+MDH2:   lda     (FNPTRL),y
+        beq     MDH3
+        jsr     FNCHRK
+        iny
+        bne     MDH2
+MDH3:   jsr     FNENDR
+        iny                     ; past the NUL: the next row
+        tya
+        clc
+        adc     FNPTRL
+        sta     FNPTRL
+        bcc     MDH4
+        inc     FNPTRH
+MDH4:   inc     CDIDX
+        bne     MDH1            ; always
+MDH9:   rts
 
-MSTITL: DB      "TABLE MENU",0
-MSITEMS: DB     "RESUME      "
-        DB      "HOW TO PLAY "
-        DB      "LEAVE TABLE "
-; Twelve columns a row, padded, terminated by a row that starts with a NUL.
-MSHELP: DB      "HOW TO PLAY "
-        DB      "            "
-        DB      "5 CARD STUD "
-        DB      "1 HOLE CARD "
-        DB      "4 FACE UP   "
-        DB      "            "
-        DB      "UP DOWN PICK"
-        DB      "FIRE  SENDS "
-        DB      "            "
-        DB      "HOLD SELECT "
-        DB      "SHOWS PURSES"
-        DB      "            "
-        DB      "LEFT   MENU "
-        DB      "RIGHT  POLL "
-        DB      "            "
-        DB      "FIRE CLOSES "
+MSTITL: DB      " TABLE MENU",0
+MSITEML: DB     (MSRES)&$FF,(MSHLP)&$FF,(MSLVE)&$FF
+MSITEMH: DB     (MSRES)>>8,(MSHLP)>>8,(MSLVE)>>8
+MSRES:  DB      "RESUME",0
+MSHLP:  DB      "HOW TO PLAY",0
+MSLVE:  DB      "LEAVE TABLE",0
+MSHELP: DB      " HOW TO PLAY",0
         DB      0
-
-CDBGT:  DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK
-        DB      CGREEN
+        DB      " ONE CARD DOWN, FOUR UP, ONE A ROUND",0
+        DB      " WITH A BET AFTER EACH. THE BEST",0
+        DB      " FIVE-CARD HAND TAKES THE POT.",0
+        DB      " YOUR DOWN CARD IS THE ONE IN [ ].",0
+        DB      0
+        DB      " UP, DOWN  PICK A MOVE",0
+        DB      " FIRE      SEND IT",0
+        DB      " RIGHT     ASK THE TABLE NOW",0
+        DB      " LEFT      THIS MENU, OR RESET",0
+        DB      0
+        DB      " FIRE CLOSES",0
+        DB      $FF
 
         INCLUDE "cdlib.inc"
         INCLUDE "state.inc"
-        INCLUDE "cdisp.inc"
+        INCLUDE "cdisp36.inc"
 
         END
