@@ -118,8 +118,14 @@ FB_PATH EQU     7               ; cnt chars of the path buffer -> text row dst
 ; glyphs as its operands, and serves it as banks K36BK0 up. FB_K36 with src 1
 ; turns it on; text rows then go to it. FB_K36BG sets a row's background, or
 ; the bar's (dst = K36BAR). The font has the card suits at CP437's codes.
+; FB_K36GLY loads this client's own glyphs from its ROM (src = the table, dst
+; = bank << 8 | first code, cnt = how many): 12 bytes each, a 7-pixel layer
+; over a column pair, which draws the XOR of its two columns' layers.
 FB_K36  EQU     20              ; src low byte 1 on; src high byte a band row
 FB_K36BG EQU    21              ; dst = row or K36BAR, cnt = colour
+FB_K36GLY EQU   22              ; src = table, dst = bank << 8 | code, cnt = n
+K36USER EQU     $80             ; the first code a client may load
+K36GLEN EQU     12              ; bytes a glyph
 K36COL  EQU     36
 K36ROW  EQU     14
 K36BK0  EQU     $10             ; the even frame's first bank

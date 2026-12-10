@@ -151,7 +151,7 @@ MAXTBL  EQU     10
 ; ---------------- the screen: 36 columns, 14 rows ----------------
 ;   0        5 CARD STUD                     POT 12345
 ;   1-8      a seat a row, in the seat's status colour:
-;               NAME....$PURSE  BET  ?? AH KS TD 9C
+;               NAME....$PURSE  BET [[]] [][][][]
 ;   9-13     the bottom panel: the moves, one a row, with '>' on the
 ;            selection and its clock; or WAITING ON <name>; or the
 ;            end-of-hand banner, whole
@@ -160,8 +160,25 @@ MAXTBL  EQU     10
 ; row, which is what carries a seat's status, and each row's background is the
 ; cartridge's too: set once, at cold start, to the felt's two greens. The
 ; selection bar is whichever row has '>' in column 0, as CONFIG's is.
+;
+; [] is a CARD: a column pair drawn as one 7x12 tile from this client's own
+; glyphs (cards.inc), the face in the row's text colour with the rank and the
+; pip cut out to the felt. A pair starts on an EVEN column: the hole card at
+; 22, a pair's gap, then the up cards from 26, on every seat so the columns
+; line up. Your own hole card, which nobody else sees, has tall brackets in
+; the columns either side of it until the showdown. GSEATB checks the columns.
 RHEAD   EQU     0
 RSEAT0  EQU     1
+CHOLE   EQU     22              ; a seat's hole card, an even column
+CUP     EQU     26              ; its first up card, an even column
+
+; The card glyphs' codes, in cards.inc's order.
+CARDBK  EQU     K36USER         ; the back
+CARDA   EQU     K36USER+1       ; the faces, in GRLIX's order: A 2-9 T J Q K
+CARDPIP EQU     K36USER+14      ; the pips, in GSUITS' order: h d c s
+CARDLB  EQU     K36USER+18      ; '[' before your hole card
+CARDRB  EQU     K36USER+19      ; ']' after it
+NCARDG  EQU     20
 RBAR0   EQU     9
 NBARROW EQU     5               ; all five moves, so the menu never scrolls
 TCOLS   EQU     K36COL

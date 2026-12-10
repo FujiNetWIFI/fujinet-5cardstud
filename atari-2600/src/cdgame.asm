@@ -178,6 +178,8 @@ GMU1:   lda     CDACT
         bne     GMU2
 GMU1S:  lda     CDACT
         sta     CDPRVAC
+        lda     CDSEL           ; the row the compose put the '>' on
+        sta     CDIDX
         lda     #1
         cmp     CDNMV           ; never default to FOLD, unless FOLD is all
         bcc     GMU1A           ;   there is
@@ -189,7 +191,24 @@ GMU1A:  sta     CDSEL
         sta     CDTICK
         lda     #SNDTURN
         jsr     SNDFIRE
+; TWO ROWS, NOT FIVE. cdcomp drew this menu from this reply a frame ago; what
+; the fresh turn changes is where the '>' is and the clock beside it. A turn
+; with all five move rows redrawn in one vblank runs past the mark, and that
+; frame comes out a line long.
+;
+; A FRESH TURN RETIRES THE BANNER: GBAR leaves a showing banner alone, and the
+; move menu must not wait out its three seconds while the clock runs. That is
+; the one case the panel is not this menu, so it is drawn whole.
+        lda     CDLRPG
+        beq     GMU1R
+        lda     #0
+        sta     CDLRPG
         jsr     GBAR
+        jmp     GMU2
+GMU1R:  jsr     GBONE           ; the row the '>' leaves
+        lda     CDSEL
+        sta     CDIDX
+        jsr     GBONE           ; and the one it lands on, with the clock
 
 ; A cursor key changes two rows, the one it leaves and the one it lands on.
 GMU2:   lda     CDINP           ; the newly-pressed mask, from APPVBL

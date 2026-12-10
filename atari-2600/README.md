@@ -52,8 +52,8 @@ glyph in a 4-pixel cell, every character drawn on alternate frames.
 
 ```
  0   5 CARD STUD                    POT  1200     the header
- 1   THOMC   $ 4850  100 [A♥]K♠ T♦ 9♣ 2♣         a seat a row, in its
- 2   ALICE   $  950   50  ?? Q♥ Q♣                 status colour
+ 1   THOMC   $ 4850  100 [A♥] K♠T♦9♣2♣           a seat a row, in its
+ 2   ALICE   $  950   50  ▒▒  Q♥Q♣                status colour
  ..
  9  >CALL 100   07                                the bottom panel: the
 10   RAISE 50                                      moves, with the bar and
@@ -62,16 +62,18 @@ glyph in a 4-pixel cell, every character drawn on alternate frames.
 ```
 
 A seat row is the name, the purse, the bet (clamped to 9999 in its four
-columns) and the hand: a rank and a suit a card, `??` for a card the server
-does not show you. **Your own hole card is in brackets** until the showdown,
-shown to you and marked as the one nobody else sees, as every other
-platform's client marks it. The old 12-column port hid it altogether.
+columns) and the hand as card tiles (The cards, below): the hole card on
+column 22, a gap, then the up cards from 26, so every seat's cards line up.
+A card the server does not show you is the back. **Your own hole card is in
+tall brackets** until the showdown, shown to you and marked as the one nobody
+else sees, as every other platform's client marks it. The old 12-column port
+hid it altogether.
 
 **Colour is per row**, and that is the kernel, not a choice: its code writes
 `GRP0`/`GRP1` every few cycles with no cycle free mid-line, so a colour can
 change only between rows. Per-card suit colour is not possible on it; suits
-are told apart by shape, the four glyphs the cartridge's font gained for this
-(CP437's codes 3-6). What the row colour carries instead is a seat's status:
+are told apart by shape, on the card tiles. What the row colour carries
+instead is a seat's status:
 gold to act, white for you, light grey for the others, dark for a seat that
 has folded or gone.
 
@@ -90,6 +92,26 @@ scratch (path buffer 3) and only ACCEPT commits it, so CANCEL is safe; it is
 two to eight characters, and only what a URL can carry (`A-Z a-z 0-9 - . _
 ~`), with a buzz for anything else. SELECT on the table list opens it on the
 current name.
+
+## The cards
+
+A card is a **column pair drawn as one 7×12 tile**: the face in the row's
+text colour, with the rank cut out at the top left and the pip below it, in
+the row's background. The pictures are this client's, in `src/cards.inc`,
+not the cartridge's: the bank-0 cold start hands them over with
+`FN_BLIT_K36GLYPH` (20 glyphs, 240 bytes), and the cartridge keeps them until
+the kernel goes off.
+
+The kernel draws each column pair as the XOR of its two columns' glyphs, so a
+card is a FACE (13 ranks and the back) in the even column and a PIP (4 suits)
+in the odd one, and fifty-two cards cost eighteen glyphs. The other two are
+the brackets round your hole card, one cell wide each: `[` in the odd column
+of the pair before the card, `]` in the even column of the pair after it. A
+card must start on an even column, which the fixed-width fields before it
+make so and the assembler checks. A new picture is an edit to `cards.inc`;
+no firmware changes.
+
+Red suits are not possible: the kernel colours whole rows (see The screen).
 
 ## The banks
 
@@ -309,7 +331,8 @@ poll the server has dealt again.
 The screen is the cartridge's model, so the harnesses read it out of MAME's
 `k36text` share (`emu/k36.lua`): each row's text, its colour, its background
 and the bar's row. A snapshot is for the eye; MAME's TIA mis-draws the
-kernel's first two columns, so judge pixels from column 2, or in Stella.
+kernel's first two columns, so judge pixels from column 2, or in Stella
+(the Go 2600 desktop draws the client's card glyphs from v0.13.0).
 
 | | |
 |---|---|

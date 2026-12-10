@@ -78,6 +78,7 @@ LHALT:  jmp     LHALT
 LGOT:   jsr     DINIT
         jsr     K36ON
         jsr     LFELT
+        jsr     LCARDS
         lda     #CWHITE
         sta     CDINK
         jsr     FNCLS
@@ -127,6 +128,26 @@ LFE1:   stx     FNRSEL+FH_BDL
         sta     FNRSEL+FH_BCNT
         lda     #FB_K36BG
         jmp     FNBGO
+
+; LCARDS -- hand the cartridge this client's card glyphs, from this bank.
+; They are the cartridge's until the kernel goes off, like the felt.
+LCARDS: lda     #(CARDGLY)&$FF
+        sta     FNRSEL+FH_BSL
+        lda     #(CARDGLY)>>8
+        sta     FNRSEL+FH_BSH
+        lda     #CARDBK
+        sta     FNRSEL+FH_BDL
+        lda     #BANKLOB
+        sta     FNRSEL+FH_BDH
+        lda     #NCARDG
+        sta     FNRSEL+FH_BCNT
+        lda     #FB_K36GLY
+        jmp     FNBGO
+
+        INCLUDE "cards.inc"
+        IF      CARDEND-CARDGLY<>NCARDG*K36GLEN
+        FATAL   "cards.inc is not NCARDG glyphs"
+        ENDIF
 
 LFELTT: DB      CFELT0
         REPT    (TROWS-2)/2

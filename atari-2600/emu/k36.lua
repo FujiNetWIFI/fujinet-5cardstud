@@ -39,10 +39,19 @@ function K36.row(row)
     return table.concat(chars)
 end
 
--- The same, printable: suits as h d c s, and trailing blanks dropped.
+-- This client's card glyphs (src/cards.inc), code $80 up, one character each:
+-- the back, the faces A-K, the pips, then the hole card's brackets. A card
+-- reads as two: "Ah", "#".
+K36.CARDS = "#A23456789TJQKhdcs[]"
+
+-- The same, printable: suits as h d c s, cards as above, trailing blanks
+-- dropped.
 function K36.text(row)
     local suit = { ["\3"] = "h", ["\4"] = "d", ["\5"] = "c", ["\6"] = "s" }
-    return (K36.row(row):gsub("[\3-\6]", suit):gsub("%s+$", ""))
+    return (K36.row(row):gsub("[\3-\6]", suit):gsub("[\128-\255]", function(chr)
+        local idx = chr:byte() - 0x7F
+        return idx <= #K36.CARDS and K36.CARDS:sub(idx, idx) or "?"
+    end):gsub("%s+$", ""))
 end
 
 function K36.colour(row) return byte(K36.ROWS * K36.COLS + row) end

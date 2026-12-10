@@ -79,7 +79,7 @@ GHEAD:  lda     #CWHITE
 ; ---------------------------------------------------------------------------
 ; GSEATA / GSEATB -- seat CDIDX, one row:
 ;
-;    NAME....$PURSE  BET  ?? AH KS TD 9C
+;    NAME....$PURSE  BET [[]] [][][][]
 ;
 ; in the seat's colour, which is where its status is carried: gold to act,
 ; white for you, grey for the others, dark for a seat that has folded or
@@ -143,9 +143,59 @@ GSEATB: lda     CDIDX
         jsr     CDDEC           ; the bet, 16-19
         lda     #' '
         jsr     FNCHR
-        jsr     GCARDS          ; the hand, 21-35
-        jmp     FNENDR
+        ldy     #PLHAND
+        lda     (FNPTRL),y
+        beq     GSB8            ; nothing dealt: the row ends at the bet
+        jsr     GBRKT
+        jsr     FNCHR           ; '[' or a space, 21
+        jsr     GCARD           ; the hole card, CHOLE
+        lda     CDTMP
+        jsr     FNCHR           ; ']' or a space
+        lda     #' '
+        jsr     FNCHR
+        lda     #4
+        sta     CDTMP           ; the up cards, from CUP
+GSB7:   lda     (FNPTRL),y
+        beq     GSB8
+        jsr     GCARD
+        dec     CDTMP
+        bne     GSB7
+GSB8:   jmp     FNENDR
 GSB9:   rts
+        IF      1+8+1+5+1+4+1+1<>CHOLE
+        FATAL   "the hole card is not where CHOLE says"
+        ENDIF
+        IF      CHOLE+2+2<>CUP
+        FATAL   "the up cards are not where CUP says"
+        ENDIF
+        IF      (CHOLE&1)<>0 || (CUP&1)<>0
+        FATAL   "a card must start on an even column"
+        ENDIF
+        IF      CUP+2*4>TCOLS
+        FATAL   "the up cards run off the row"
+        ENDIF
+
+; GBRKT -- the brackets round the hole card, whose rank is in A: A = the
+; column before it, CDTMP = the column after. Your own hole card is shown to
+; you and to nobody else until the showdown, so it is the one every platform's
+; client marks: here with '[' and ']' a card tall, in the cells either side of
+; the tile. A '?' is never yours to see -- a spectator's seat 0 -- so it
+; gets spaces, as every other seat does.
+GBRKT:  ldx     #' '
+        cmp     #'?'
+        beq     GBK1            ; hidden from you too
+        lda     CDIDX
+        bne     GBK1            ; not you
+        lda     CDROUND
+        cmp     #5
+        beq     GBK1            ; the showdown: everyone sees it
+        ldx     #CARDRB
+        stx     CDTMP
+        lda     #CARDLB
+        rts
+GBK1:   stx     CDTMP
+        txa
+        rts
 
 ; GCL4 -- clamp CDNUM to 9999, for the bet's four columns. A clamped 9999 is
 ; honest where a truncated 1234-out-of-12345 is a lie about an order of
@@ -163,68 +213,55 @@ GCL4C:  lda     #(9999)&$FF
         sta     CDNUM1
 GCL4X:  rts
 
-; GCARDS -- the seat's hand[11], a card every three columns: a gap, the rank,
-; the suit. hand[11] is five rank-suit pairs in lower case ("23456789tjqka",
-; "hdcs") and a NUL; "??" is a card the server does not show you. Ranks are
-; upper-cased, so a ten reads T, and suits become the cartridge font's suit
-; glyphs.
+; GCARD -- the card at (FNPTRL),Y as a card tile, a column pair (cards.inc):
+; the face, CARDA plus the rank's place in A 2-9 T J Q K, then the pip,
+; CARDPIP plus the suit's place in GSUITS. A '?' -- a card the server does
+; not show you -- is the back and a space. Y moves on to the next card.
 ;
-; Your own hole card is in brackets until the showdown -- shown to you, and
-; marked as the one nobody else can see, as every other platform's client
-; marks it. The brackets take the gaps either side of it.
-GCARDS: lda     #0
-        sta     CDTMP           ; the card
-        ldy     #PLHAND
-GCD1:   lda     (FNPTRL),y
-        beq     GCD9            ; the hand ends here
-        jsr     GCGAP
-        lda     (FNPTRL),y      ; the rank
-        cmp     #'a'
-        bcc     GCD4
-        sbc     #'a'-'A'        ; the carry is set
-GCD4:   jsr     FNCHR
+; The wire's ranks are lower case, "23456789tjqka": a digit's face is its
+; value less one, the letters come from GRLET.
+GCARD:  lda     (FNPTRL),y      ; the rank
+        cmp     #'2'
+        bcc     GCBACK
+        cmp     #'9'+1
+        bcs     GCLET
+        sbc     #'1'-1          ; the carry is clear: '2' is 1, '9' is 8
+        jmp     GCFACE
+GCLET:  ldx     #GRLETN-1
+GCL1:   cmp     GRLET,x
+        beq     GCL2
+        dex
+        bpl     GCL1
+GCBACK: lda     #CARDBK         ; '?', or anything else: the back
+        jsr     FNCHR
+        lda     #' '
+        bne     GCD6            ; always
+GCL2:   lda     GRLIX,x
+GCFACE: clc
+        adc     #CARDA
+        jsr     FNCHR
         iny
         lda     (FNPTRL),y      ; the suit
+        dey
         ldx     #3
-GCD5:   cmp     GSUITS,x
-        beq     GCD6
+GCD4:   cmp     GSUITS,x
+        beq     GCD5
         dex
-        bpl     GCD5
-        bmi     GCD7            ; always: not a suit, so '?' as it came
-GCD6:   txa
+        bpl     GCD4
+        lda     #' '            ; no suit: the face alone
+        bne     GCD6            ; always
+GCD5:   txa
         clc
-        adc     #K36HRT
-GCD7:   jsr     FNCHR
+        adc     #CARDPIP
+GCD6:   jsr     FNCHR
         iny
-        inc     CDTMP
-        lda     CDTMP
-        cmp     #5
-        bcc     GCD1
-        rts
-GCD9:   lda     CDTMP           ; the hole card alone still wants its ']'
-        cmp     #1
-        beq     GCGAP
+        iny
         rts
 
-; GCGAP -- the column before card CDTMP: '[' before your hole card and ']'
-; after it, until the showdown; a space otherwise.
-GCGAP:  lda     CDIDX
-        bne     GCG2            ; not you
-        lda     CDROUND
-        cmp     #5
-        beq     GCG2            ; the showdown: everyone sees it
-        lda     CDTMP
-        beq     GCG1
-        cmp     #1
-        bne     GCG2
-        lda     #']'
-        bne     GCG3            ; always
-GCG1:   lda     #'['
-        bne     GCG3            ; always
-GCG2:   lda     #' '
-GCG3:   jmp     FNCHR
-
-GSUITS: DB      "hdcs"          ; K36HRT, K36DIA, K36CLB, K36SPD in order
+GSUITS: DB      "hdcs"          ; CARDPIP's order
+GRLET:  DB      "atjqk"         ; the letter ranks...
+GRLETN  EQU     *-GRLET
+GRLIX:  DB      0,9,10,11,12    ; ...and their faces, less CARDA
 GSHEAD: DB      " 5 CARD STUD               POT ",0
         IF      GSHEAD+31<>*-1
         FATAL   "the pot must end in the last column"
