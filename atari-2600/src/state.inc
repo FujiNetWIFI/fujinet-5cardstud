@@ -147,47 +147,4 @@ CDPW:   lda     (FNPTRL),y
         sta     CDNUM1
         rts
 
-; ---------------------------------------------------------------------------
-; CDCARD -- paint seat CDIDX's five cards into text rows A and A+1.
-;
-; Six stores, and the cartridge does the rest: five cards on a six-pixel pitch
-; across planes 0-3, a rank over a pip, the bed cleared as a side effect. The
-; console could not do this at all -- the pips are five pixels wide and a font
-; cell is three.
-;
-; FH_BSL..FH_BGO are ONE-SHOT hotspots, so each is a SINGLE store with its
-; data taken directly. They are not registers and must not be armed and
-; committed.
-CDCARD: pha                     ; the top row of the pair
-        ldx     CDIDX
-        jsr     CDPLYR
-        lda     FNPTRL
-        clc
-        adc     #PLHAND
-        sta     FNRSEL+FH_BSL
-        lda     FNPTRH
-        adc     #0              ; the carry from the line above; STA does not
-                                ;   touch it
-        sec
-        sbc     #(FNRPLY)>>8    ; an OFFSET into the reply, not an address
-        sta     FNRSEL+FH_BSH
-        pla
-        sta     FNRSEL+FH_BDL
-        lda     #0
-        sta     FNRSEL+FH_BDH
-; Your own hole card is masked until the showdown. Everyone else's arrives as
-; "??" already -- the server does not tell you what you are not allowed to
-; know -- so this flag is only ever about seat 0, which is always you.
-        lda     CDIDX
-        bne     CDCA1
-        lda     CDROUND
-        cmp     #5
-        beq     CDCA1
-        lda     #FC_HIDE0
-        jmp     CDCA2
-CDCA1:  lda     #0
-CDCA2:  sta     FNRSEL+FH_BCNT
-        lda     #FB_CARD
-        sta     FNRSEL+FH_BGO
-        rts
         ENDIF

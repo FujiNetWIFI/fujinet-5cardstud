@@ -25,8 +25,8 @@
 ;   STA/STX/STY, and never an indirect store anywhere, because an indirect
 ;   store performs a read at the address it writes.
 
-; The transport core -- FNRW, FNARM, FNCHK, FNBEG, FNPB, FNPW and
-; FNACK -- is NOT here. It lives in the fixed tail (src/cdcore.inc, assembled
+; The transport core -- FNRW, FNBEG, FNPB, FNPW and FNACK -- is NOT
+; here. It lives in the fixed tail (src/cdcore.inc, assembled
 ; by cdtail.asm) and the banks reach it through build/tail.inc.
 ;
 ; That is worth the build machinery. Every bank is 2048 bytes and carries its
@@ -35,28 +35,64 @@
 ; move it needed. The fixed tail at $1F20-$1FFB is the one region every bank
 ; sees at the same address, which is what makes sharing possible at all.
 
+        IF      CDBANK=BANKLOB
+; FNARM -- open the decode gate. Two stores, in order, carrying two specific
+; values; nothing in the control page decodes until they arrive.
+FNARM:  lda     #FNAM1
+        sta     FNRSEL+FH_ARM1
+        lda     #FNAM2
+        sta     FNRSEL+FH_ARM2
+        rts
+
+; FNCHK -- Z set if a FujiNet cartridge is answering.
+FNCHK:  lda     FNMAG0
+        cmp     #'F'
+        bne     FNCHK1
+        lda     FNMAG1
+        cmp     #'N'
+FNCHK1: rts
+        ENDIF
+
+        IF      CDHASED
+; FNBGO -- fire the blit already latched, with transform A, and wait for it
+; to land: the cartridge has one blit slot and no queue, so the next blit
+; must not be latched before FNBGEN moves. At most 256 polls. Keeps X and Y.
+FNBGO:  pha
+        lda     FNBGEN
+        sta     CDGEN
+        pla
+        sta     FNRSEL+FH_BGO
+        lda     #0
+        sta     CDGCNT
+FNBW1:  lda     FNBGEN
+        cmp     CDGEN
+        bne     FNBW9
+        dec     CDGCNT
+        bne     FNBW1
+FNBW9:  rts
+        ENDIF
+
 ; -----------------------------------------------------------------------
-; Text, composed by the cartridge.
+; Text, composed by the cartridge for its 36-column kernel.
 ;
 ; FNROWA, FNCHR, FNENDR and FNSPC are in the fixed tail with the transport:
-; every bank composes text, and four bytes apiece times seven banks is worth
-; one copy. FNCLS is NOT -- it was, until the trampoline needed three bytes
-; for the stack reset and the tail was exactly full.
+; every bank composes text. A row ends where its text does -- the cartridge
+; fills the rest of the 36 columns with spaces -- and FNENDR gives it the
+; colour in CDINK.
 
         IF      CDHASUI
-; FNCLS -- blank every text row.
+; FNCLS -- blank every text row, in colour CDINK.
 ;
-; THE TEXT PLANES ARE CARTRIDGE STATE AND SURVIVE A BANK SWITCH, so a screen
-; that simply does not paint a row inherits whatever the previous screen left
+; THE ROWS ARE CARTRIDGE STATE AND SURVIVE A BANK SWITCH, so a screen that
+; simply does not paint a row inherits whatever the previous screen left
 ; there. Every full redraw starts here rather than each bank tracking which
-; rows it owns -- that is exactly the bookkeeping that goes wrong when a menu
-; of a different length opens over a screen of a different shape.
+; rows it owns.
 FNCLS:  ldx     #0
 FNCLS1: txa
         jsr     FNROWA
         jsr     FNENDR
         inx
-        cpx     #FNTROW
+        cpx     #TROWS
         bcc     FNCLS1
         rts
         ENDIF
@@ -70,9 +106,25 @@ FNSA1:  lda     (FNPTRL),y
         beq     FNSA2
         sta     FNRSEL+FH_TCHR
         iny
-        cpy     #FNTCOL
+        cpy     #TCOLS
         bne     FNSA1
 FNSA2:  rts
+
+; FNCHRK -- FNCHR, and a frame-engine checkpoint. A 36-column row is several
+; scanlines of stores, so a loop that composes many of them past the mark has
+; to notice it inside the row, or the blank frame it starts runs that much
+; long. Keeps X and Y.
+FNCHRK: sta     FNRSEL+FH_TCHR
+        bit     TIMINT
+        bpl     FNCK9
+        jmp     FNFCHK
+FNCK9:  rts
+
+; FNSROW -- the string at X (lo) / Y (hi) as the whole of row A.
+FNSROW: jsr     FNROWA
+        jsr     FNSETP
+        jsr     FNSTRA
+        jmp     FNENDR
 
         ENDIF
 
@@ -218,25 +270,6 @@ CDPOW10: DW     10000
         DW      10
         DW      1
 
-; CDCL4 -- clamp CDNUM to 9999, for the four-wide seat fields.
-;
-; The Intellivision port does the same thing for the same reason: a purse can
-; be a u16 and the field beside a hand is four characters, and a clamped 9999
-; is honest where a truncated 1234-out-of-12345 is a lie about an order of
-; magnitude.
-CDCL4:  lda     CDNUM1
-        cmp     #(10000)>>8
-        bcc     CDCL4X
-        bne     CDCL4C
-        lda     CDNUM0
-        cmp     #(10000)&$FF
-        bcc     CDCL4X
-CDCL4C: lda     #(9999)&$FF
-        sta     CDNUM0
-        lda     #(9999)>>8
-        sta     CDNUM1
-CDCL4X: rts
-
 ; CDSETN -- CDNUM0/1 = the little-endian word in the reply window at offset X.
 CDSETN: lda     FNRPLY,x
         sta     CDNUM0
@@ -244,28 +277,12 @@ CDSETN: lda     FNRPLY,x
         sta     CDNUM1
         rts
 
-; CDINKW -- every row band white.
-;
-; CDSCOL is the ink colour for each of the eight two-row bands, and the
-; display kernel reads it for rows 1-16 whatever the screen is. The table
-; screen fills it per seat, from each seat's fold-or-act status; every OTHER
-; screen has to fill it too, and the first versions of the lobby and the
-; keyboard did not -- so rows 3 to 16 of both came out black on black, and the
-; only legible row was whichever one the red bar happened to be under.
-CDINKW: ldx     #MAXPLYR-1
-        lda     #CWHITE
-CDIW1:  sta     CDSCOL,x
-        dex
-        bpl     CDIW1
-        rts
-
 ; -----------------------------------------------------------------------
 ; INSCAN -- fold the joystick and the console switches into one active-high
 ; byte in INCUR, and return only what is NEWLY pressed, so a held stick steps
 ; once.
 ;
-; INCUR is left holding the LEVELS, which is what the purse overlay reads:
-; "SELECT held" is a level and not an edge.
+; INCUR is left holding the LEVELS.
 INSCAN: lda     SWCHA
         eor     #$FF            ; the port is active low
         and     #$F0            ; right, left, down, up in bits 7-4

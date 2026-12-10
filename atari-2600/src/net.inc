@@ -174,26 +174,18 @@ NSM2:   sta     CDMIN0
 
 ; ---------------------------------------------------------------------------
 ; NFRAME -- one frame of waiting, and the whole reason this bank has a display
-; kernel in it.
+; in it.
 ;
-; For a game poll that is a REAL frame: the text planes still hold the table
-; the game bank composed out of the last reply, and the reply window is not
-; repainted until the READ, so redrawing it is both correct and free. For the
-; lobby's one-off RQTABLE and RQLEAVE it is the old blind delay, because this
-; bank carries the table screen's CDBGT and only that one -- and those two
-; happen on a screen change, where nobody can see a blank.
+; A REAL frame: the cartridge still holds the rows the last screen composed,
+; and nothing is composed while a request is out, so redrawing them is both
+; correct and free. The rows' colours are the cartridge's too, so this is
+; right for the lobby's fetches as well as for a game poll.
 ;
-; It clobbers X and Y on both paths, which is why the settle loop counts its
-; repeats in CDDLY. Battleship's first caller counted in Y as well and every
-; wait ran 256 times over -- seventy seconds where seventeen milliseconds were
-; meant, which looks exactly like a server that never answers.
-NFRAME: lda     CDREQ
-        cmp     #RQSTATE
-        beq     NFDRAW
-        cmp     #RQMOVE
-        beq     NFDRAW
-        jmp     CDWAIT
-NFDRAW: jmp     DFRAME
+; It clobbers X and Y, which is why the settle loop counts its repeats in
+; CDDLY. Battleship's first caller counted in Y as well and every wait ran
+; 256 times over -- seventy seconds where seventeen milliseconds were meant,
+; which looks exactly like a server that never answers.
+NFRAME  EQU     DFRAME
 
 ; ---------------------------------------------------------------------------
 ; NPGO -- FNGO, paced by the display instead of by a spin loop.
@@ -295,20 +287,3 @@ APRD:   jsr     NREAD
 ; next APICALL's leading NCLOSE retires the connection, and closing here would
 ; wipe a window the caller may still be rendering the last good reply from.
 APRD1:  jmp     VALID8
-
-; CDWAIT -- one frame of waiting, with the screen blank. Used only where there
-; is no picture to keep: the lobby's fetches and /leave happen on a screen
-; change.
-;
-; It RUNS THE FRAME ENGINE and does not spin, which is the point: the old
-; counted delay sent no VSYNC at all, so a /tables fetch rolled the picture for
-; as long as the round trip took. A frame boundary here is a blank frame's end
-; (FNFCHK starts the next one). FNFCHK keeps X and Y, so nothing this used to
-; clobber is clobbered any more.
-CDWAIT: jsr     FNFCHK
-        lda     FRMPH
-        beq     CDWAIT          ; the mark: the frame turns blank
-CDWAI2: jsr     FNFCHK
-        lda     FRMPH
-        bne     CDWAI2          ; its end: the next frame began
-        rts

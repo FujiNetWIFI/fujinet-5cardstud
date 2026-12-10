@@ -18,7 +18,7 @@
 ; `20 00 00` -- which assembles cleanly and fails at run time.
 
 ; ---------------- cart -> console, painted ----------------
-FNTEXT  EQU     $1800           ; six 128-byte text planes
+FNTEXT  EQU     $1800           ; the old kernel's text planes: unused here
 FNRPLY  EQU     $1B00           ; the reply window, 512 bytes
 FNACKS  EQU     $1F00           ; echoes SEQ when the reply is ready
 FNSTAT  EQU     $1F01           ; bit0 link up, bit1 busy
@@ -37,11 +37,12 @@ FNMAG0  EQU     $1F09           ; 'F'
 FNMAG1  EQU     $1F0A           ; 'N'
 FNPVER  EQU     $1F0B
 FNSECH  EQU     $1F0C           ; slice echo, published last after a repaint
-FNBTXG  EQU     $1F0D           ; last text row rendered, plus a toggle
+FNBTXG  EQU     $1F0D           ; last text row rendered, plus a toggle bit
 FNBBNK  EQU     $1F0E           ; the live bank
 FNBFLG  EQU     $1F0F           ; bit0 armed, bit1 claim honoured
 FNPLNL  EQU     $1F17           ; path buffer length, little-endian
 FNPLNH  EQU     $1F18
+FNBGEN  EQU     $1F19           ; bumped once a blit has landed
 
 ; ---------------- console -> cart, write-only ----------------
 ; NEVER READ THESE PAGES. The cart does not drive them -- not driving them is
@@ -67,8 +68,8 @@ FR_BLCK EQU     $11             ; arm the ROM swap -- unused here, see above
 ; One-shot operations, in the bit7-set half of the control page.
 FH_BANK EQU     $80
 FH_TROW EQU     $F0             ; data = row: begin composing it
-FH_TCHR EQU     $F1             ; data = char: append (saturates at 12)
-FH_TEND EQU     $F2             ; data = attribute (0): render the row
+FH_TCHR EQU     $F1             ; data = char: append (saturates at 36)
+FH_TEND EQU     $F2             ; data = the row's text colour, 0 to keep it
 FH_PATHC EQU    $F3             ; data = char: append to the path buffer
 FH_PATHO EQU    $F4             ; data = FP_*: act on the path buffer
 FH_ARM1 EQU     $FC
@@ -79,9 +80,8 @@ FNAM1   EQU     $B5             ; the arming pair
 FNAM2   EQU     $4A
 FNBLKM  EQU     $B5             ; the bootlock magic -- unused here
 
-FNTCOL  EQU     12              ; text columns
-FNTROW  EQU     21              ; text rows
-FNTCLH  EQU     6               ; scanlines per cell: 5 of ink, 1 of leading
+FNTCOL  EQU     12              ; the old kernel's columns: checkdefs wants
+                                ;   every client to mirror it. Unused here.
 
 ; Path buffer ops. FOUR buffers, and they SURVIVE A CONSOLE RESET -- there is
 ; no reset line on this connector -- so a cold start must empty all four and
@@ -103,39 +103,39 @@ FP_SEED EQU     10
 FNTAIL  EQU     $1F20
 
 ; ---------------- the blit port ----------------
-; Six stores move a screenful of bytes the console has neither the RAM nor the
-; raster time to move itself.
-FH_BSL  EQU     $F5             ; source offset into the reply, low
+; Six stores, and FNBGEN moves once the cartridge has done it. There is one
+; request slot, so FNBGO waits for that before the next.
+FH_BSL  EQU     $F5             ; source offset, low
 FH_BSH  EQU     $F6             ; ...high
-FH_BDL  EQU     $F7             ; destination, low (a text ROW for CARD/TEXT)
+FH_BDL  EQU     $F7             ; destination, low
 FH_BDH  EQU     $F8             ; ...high
-FH_BCNT EQU     $F9             ; count, or flags for CARD
+FH_BCNT EQU     $F9             ; count
 FH_BGO  EQU     $FA             ; data = the transform; fire
-FB_RAW  EQU     0
-FB_TEXT EQU     1               ; cnt ASCII bytes of the reply -> text row dst
 FB_PATH EQU     7               ; cnt chars of the path buffer -> text row dst
-FB_TCELL EQU    8               ; ONE character (low byte of src) into ONE
-                                ;   cell, dst = row * FNTCOL + col
-FB_CARD EQU     9               ; one seat's five cards: src = the reply
-                                ;   offset of hand[11], dst = the TOP row of
-                                ;   the pair, cnt = FC_* flags
-FC_HIDE0 EQU    $01             ; draw card 0 face-down regardless
 
-; The card bed, from the same header. Five cards on a six-pixel pitch fill
-; pixels 2-30, which is planes 0-3; planes 4 and 5 are columns 8-11 and the
-; cartridge never touches them, which is what lets a seat carry its name and
-; purse beside its hand.
-;
-; The bed starts two pixels in because PIXEL 7 -- bit 0 of plane 0 -- cannot be
-; drawn by this kernel or any other: the six player copies and the seven GRP
-; writes leave one pixel of the 48 unreachable, and plane 0 bit 0 is the one
-; every client spends as an inter-character gap anyway. Flush to pixel 0 the
-; bed put card slot 1's leftmost ink column there and every slot-1 card lost
-; its left edge -- a K rendered as a bare vertical bar.
-CDSLOTS EQU     5
-CDPITCH EQU     6
-CDCARDX EQU     2               ; the bed's left margin
-CDCOLTX EQU     8               ; the first text column a card cannot reach
+; ---------------- the 36-column kernel ----------------
+; The cartridge writes Omegamatrix's 36-character kernel as code, with the
+; glyphs as its operands, and serves it as banks K36BK0 up. FB_K36 with src 1
+; turns it on; text rows then go to it. FB_K36BG sets a row's background, or
+; the bar's (dst = K36BAR). The font has the card suits at CP437's codes.
+; FB_K36GLY loads this client's own glyphs from its ROM (src = the table, dst
+; = bank << 8 | first code, cnt = how many): 12 bytes each, a 7-pixel layer
+; over a column pair, which draws the XOR of its two columns' layers.
+FB_K36  EQU     20              ; src low byte 1 on; src high byte a band row
+FB_K36BG EQU    21              ; dst = row or K36BAR, cnt = colour
+FB_K36GLY EQU   22              ; src = table, dst = bank << 8 | code, cnt = n
+K36USER EQU     $80             ; the first code a client may load
+K36GLEN EQU     12              ; bytes a glyph
+K36COL  EQU     36
+K36ROW  EQU     14
+K36BK0  EQU     $10             ; the even frame's first bank
+K36NBK  EQU     7               ; banks a frame
+K36BACK EQU     $17FD           ; where this bank gets the frame back
+K36BAR  EQU     $FF
+K36HRT  EQU     $03             ; hearts
+K36DIA  EQU     $04             ; diamonds
+K36CLB  EQU     $05             ; clubs
+K36SPD  EQU     $06             ; spades
 
 ; ---------------- error codes ----------------
 FNEOK   EQU     0

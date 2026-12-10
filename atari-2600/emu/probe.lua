@@ -2,6 +2,7 @@
 --
 -- `readv_u8` (not read_u8) is the one that goes through the live memory map,
 -- which is what a banked cartridge needs.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 local n = 0
 local ENT = { [0]="COLD", "LOBBY", "GCOLD", "GAME", "FETCH", "TABLE",
               "MENU", "LEAVE", "NAME" }
@@ -18,7 +19,7 @@ _G._probe_token = emu.add_machine_frame_notifier(function()
     print(string.format(
         "PROBE f%-5d bank=%d ent=%-6s err=%02X step=%02X cnt=%d nplr=%d " ..
         "round=%d act=%02X nmv=%d sel=%d poll=%d ack=%02X rx=%d",
-        n, sp:readv_u8(0x1F0E), ENT[ent] or ("?" .. ent),
+        n, K36.bank(), ENT[ent] or ("?" .. ent),
         sp:readv_u8(0x9A), sp:readv_u8(0x9B), sp:readv_u8(0xAB),
         sp:readv_u8(0xAC), sp:readv_u8(0xAD), sp:readv_u8(0xAE),
         sp:readv_u8(0xAF), sp:readv_u8(0xAA), sp:readv_u8(0xA7),

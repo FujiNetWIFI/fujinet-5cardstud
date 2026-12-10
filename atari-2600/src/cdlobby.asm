@@ -7,8 +7,6 @@
         CPU     6502
         INCLUDE "vcs.inc"
 
-PAD3    EQU     $81
-SAVSP   EQU     $82
 
         INCLUDE "fujinet.inc"
         INCLUDE "cddefs.inc"
@@ -73,27 +71,105 @@ LCL2:   txa
         sta     VBLANK
 LHALT:  jmp     LHALT
 
+; The cartridge draws for the 36-column kernel from here on, and keeps it on
+; across every bank switch, so this is the only bank that turns it on or lays
+; the felt. A RESET comes back through here too; turning it on again keeps
+; what it had.
 LGOT:   jsr     DINIT
+        jsr     K36ON
+        jsr     LFELT
+        jsr     LCARDS
+        lda     #CWHITE
+        sta     CDINK
         jsr     FNCLS
-        jsr     CDINKW
         lda     #ENNAME
         sta     CDENT
         lda     #BANKNAM
         jmp     CDGOTO
 
+; K36ON -- the cartridge renders for the 36-column kernel. No band.
+;
+; The first turn-on writes all fourteen banks of kernel code before the cart
+; answers, and a kernel bank selected before then is open bus: the console
+; would jump into nothing. So the wait does not stop at FNBGO's 256 polls; it
+; runs on, in blank frames, for a second and more.
+K36ON:  lda     #1
+        sta     FNRSEL+FH_BSL
+        lda     #$FF
+        sta     FNRSEL+FH_BSH
+        lda     #FB_K36
+        jsr     FNBGO
+        ldy     #0
+K36W1:  lda     FNBGEN
+        cmp     CDGEN
+        bne     K36W9
+        jsr     FNFCHK          ; keeps X and Y
+        dex
+        bne     K36W1
+        dey
+        bne     K36W1
+K36W9:  rts
+
+; LFELT -- every row's background, and the selection bar's: the felt in two
+; greens by turns under a darker header, and a red bar. They are the
+; cartridge's from here on.
+LFELT:  ldx     #0
+LFE1:   stx     FNRSEL+FH_BDL
+        lda     LFELTT,x
+        sta     FNRSEL+FH_BCNT
+        lda     #FB_K36BG
+        jsr     FNBGO
+        inx
+        cpx     #TROWS
+        bcc     LFE1
+        lda     #K36BAR
+        sta     FNRSEL+FH_BDL
+        lda     #CRED
+        sta     FNRSEL+FH_BCNT
+        lda     #FB_K36BG
+        jmp     FNBGO
+
+; LCARDS -- hand the cartridge this client's card glyphs, from this bank.
+; They are the cartridge's until the kernel goes off, like the felt.
+LCARDS: lda     #(CARDGLY)&$FF
+        sta     FNRSEL+FH_BSL
+        lda     #(CARDGLY)>>8
+        sta     FNRSEL+FH_BSH
+        lda     #CARDBK
+        sta     FNRSEL+FH_BDL
+        lda     #BANKLOB
+        sta     FNRSEL+FH_BDH
+        lda     #NCARDG
+        sta     FNRSEL+FH_BCNT
+        lda     #FB_K36GLY
+        jmp     FNBGO
+
+        INCLUDE "cards.inc"
+        IF      CARDEND-CARDGLY<>NCARDG*K36GLEN
+        FATAL   "cards.inc is not NCARDG glyphs"
+        ENDIF
+
+LFELTT: DB      CFELT0
+        REPT    (TROWS-2)/2
+        DB      CFELT1,CFELT2
+        ENDM
+        DB      CFELT1
+        IF      *-LFELTT<>TROWS
+        FATAL   "LFELTT is not a colour a row"
+        ENDIF
+
 ; ---------------------------------------------------------------------------
 ; Back from a /tables fetch, or from a redraw.
-; THE TEXT PLANES SURVIVE A BANK SWITCH. Coming back here from a table
-; without clearing left the game's seat rows, its cards and its move menu
-; showing under the lobby's title and footer -- and the lobby paints only the
-; rows it uses, so nothing else would ever cover them.
-LWARM:  jsr     DINIT
+; THE CARTRIDGE'S ROWS SURVIVE A BANK SWITCH. Coming back here from a table
+; without clearing left the game's seat rows and its move menu showing under
+; the lobby's title and footer -- and the lobby paints only the rows it uses,
+; so nothing else would ever cover them.
+LWARM:  lda     #CWHITE
+        sta     CDINK
         jsr     FNCLS
-        jsr     CDINKW
         lda     #0
         sta     CDSEL
-        jsr     LDRAW           ; the WHOLE list. LDSEL is the cursor only and
-                                ;   FNCLS above has just blanked every row.
+        jsr     LDRAW           ; the WHOLE list. LDROW is one row of it.
         jmp     DLOOP
 
 ; ---------------------------------------------------------------------------
@@ -104,7 +180,7 @@ APPVBL: jsr     INREPT
         lda     CDSEL
         beq     LAV1
         dec     CDSEL
-        jsr     LDSEL
+        jmp     LDSEL
 LAV1:   lda     CDINP
         and     #IN_DOWN
         beq     LAV2
@@ -114,7 +190,9 @@ LAV1:   lda     CDINP
         cmp     CDCNT
         bcs     LAV2
         sta     CDSEL
-        jsr     LDSEL
+        sec                     ; the row left is the one above
+        sbc     #1
+        jmp     LDSEL2
 LAV2:   lda     CDINP
         and     #IN_RIGHT
         beq     LAV3
@@ -125,7 +203,7 @@ LAV2:   lda     CDINP
 LAV3:   lda     CDINP
         and     #IN_SEL
         beq     LAV4
-        lda     #ENNAME         ; change the name
+        lda     #ENEDIT         ; change the name
         sta     CDENT
         lda     #BANKNAM
         jmp     CDGOTO
@@ -166,18 +244,19 @@ LJ2:    lda     #ENGCOLD
         lda     #BANKGAM
         jmp     CDGOTO
 
-; LTBPTR -- FNPTRL/H points at table CDSEL's record.
+; LTBPTR -- FNPTRL/H points at table CDSEL's record; LTBX at table X's.
 ;
 ; The records start at offset ONE, after the count byte, and are 36 bytes
 ; apart -- so the tenth one is past 256 and this has to be a pointer. Dividing
 ; the reply length by the stride to get the count looks equivalent to reading
 ; that first byte and is not: 181 bytes is 1 + 5*36, and the division says 5
 ; only by accident of rounding.
-LTBPTR: lda     #(FNRPLY+1)&$FF
+LTBPTR: ldx     CDSEL
+LTBX:   lda     #(FNRPLY+1)&$FF
         sta     FNPTRL
         lda     #(FNRPLY+1)>>8
         sta     FNPTRH
-        ldx     CDSEL
+        cpx     #0
         beq     LTB2
 LTB1:   lda     FNPTRL
         clc
@@ -190,150 +269,110 @@ LTB1A:  dex
 LTB2:   rts
 
 ; ---------------------------------------------------------------------------
-; LDRAW -- the whole lobby.
+; LDRAW -- the whole lobby:
+;
+;    0   5 CARD STUD
+;    2  >TABLE NAME              1 / 8     one table a row, '>' on the
+;   ..                                     selection, which is what puts the
+;   11                                     cartridge's red bar under it
+;   12  NO TABLES, when there are none
+;   13  the keys
 LDRAW:  lda     #RLTITL
-        jsr     FNROWA
         ldx     #(LSTITL)&$FF
         ldy     #(LSTITL)>>8
-        jsr     FNSETP
-        jsr     FNSTRA
-        jsr     FNENDR
-
-        lda     CDCNT
+        jsr     FNSROW
+        lda     #0
+        sta     CDIDX
+LD1:    lda     CDIDX
+        jsr     LDROW
+        inc     CDIDX
+        lda     CDIDX
+        cmp     #MAXTBL
         bne     LD1
 ; An empty lobby is a real answer, not a failure. Say so and offer the retry.
-        lda     #RLIST0
+        lda     #RLNONE
         jsr     FNROWA
+        lda     CDCNT
+        bne     LD2
         ldx     #(LSNONE)&$FF
         ldy     #(LSNONE)>>8
         jsr     FNSETP
         jsr     FNSTRA
-        jsr     FNENDR
-        lda     #$FF
-        sta     CDBAR
-        jmp     LDFOOT
-
-LD1:    lda     #0
-        sta     CDIDX
-LD2:    lda     CDIDX
-        clc
-        adc     #RLIST0
-        jsr     FNROWA
-        lda     CDIDX
-        cmp     CDCNT
-        bcs     LDBLK
-        ; the row is the table's name, eleven of the twenty-one bytes it sends
-        jsr     LTBPTR2
-        ldy     #TBNAME
-        ldx     #FNTCOL
-LD3:    lda     (FNPTRL),y
-        beq     LD4
-        sta     FNRSEL+FH_TCHR
-        iny
-        dex
-        bne     LD3
-        jmp     LD5
-LD4:    lda     #' '
-        sta     FNRSEL+FH_TCHR
-        dex
-        bne     LD4
-LD5:    jsr     FNENDR
-        jmp     LDNXT
-LDBLK:  lda     #FNTCOL
-        jsr     FNSPC
-        jsr     FNENDR
-LDNXT:  inc     CDIDX
-        lda     CDIDX
-        cmp     #MAXTBL
-        bne     LD2
-
-        jsr     LDSEL
-
-LDFOOT: lda     #RLFOOT
-        jsr     FNROWA
+LD2:    jsr     FNENDR
+        lda     #RLFOOT
         ldx     #(LSFOOT)&$FF
         ldy     #(LSFOOT)>>8
-        jsr     FNSETP
-        jsr     FNSTRA
-        jmp     FNENDR
+        jmp     FNSROW
 
 ; ---------------------------------------------------------------------------
-; LDSEL -- the cursor moved, and NOTHING ELSE DID.
-;
-; This is the whole of what a cursor key changes, and calling LDRAW for it is
-; what made the list bounce. LDRAW composes thirteen rows -- a title, ten
-; tables, the seat count and a footer -- which is about 3,800 cycles against a
-; vblank budget of 2,812, and the overrun does not get absorbed: it pushes the
-; frame's first drawn line thirteen scanlines down the screen. Every keypress
-; jolted the picture and then it snapped back.
-;
-; Ten of those thirteen rows are the table names, which a cursor key does not
-; touch. What it touches is the bar and the seat count, and that is a
-; zero-page store and one row.
-;
-; The cursor is the same red bar the move menu uses. There is no inverse video
-; and no per-cell colour on this machine, so a whole-row band is the only
-; highlight there is -- and having one highlight mean one thing everywhere is
-; better than inventing a second. The kernel reads CDBAR on its seam line, so
-; moving the bar really is just the store.
+; LDSEL -- the cursor moved up, and nothing else did: the row it left, below
+; it, and the row it is on are the only ones that can have changed. LDSEL2 is
+; the same with the row left in A. A whole LDRAW is several frames' vblank,
+; and the overrun would make the keypress blink.
 LDSEL:  lda     CDSEL
         clc
-        adc     #RLIST0
-        sta     CDBAR
+        adc     #1
+LDSEL2: jsr     LDROW
+        lda     CDSEL
+        jmp     LDROW
 
-; The seat count the server pre-formats as "cur / max". It is a literal
-; string, not two numbers -- only the JSON form splits it -- so it is printed
-; verbatim. It belongs to the SELECTED table, which is why it is in here and
-; not up with the list.
-        lda     #RLSEAT
+; LDROW -- table A's row: '>' if it is the selection, its name, and the seats
+; it has, which the server sends ready-made as "cur / max". Past the end of
+; the list, a blank row. Clobbers CDTMP, X and Y.
+LDROW:  sta     CDTMP
+        clc
+        adc     #RLIST0
         jsr     FNROWA
-        jsr     LTBPTR
-        ldy     #TBPLYRS
-        ldx     #6
-LD6:    lda     (FNPTRL),y
-        beq     LD7
+        lda     CDTMP
+        cmp     CDCNT
+        bcs     LDR9
+        cmp     CDSEL
+        bne     LDR1
+        lda     #'>'
+        bne     LDR2            ; always
+LDR1:   lda     #' '
+LDR2:   jsr     FNCHR
+        ldx     CDTMP
+        jsr     LTBX
+        ldy     #TBNAME
+        ldx     #TBNMLEN
+LDR3:   lda     (FNPTRL),y
+        beq     LDR4
         sta     FNRSEL+FH_TCHR
         iny
         dex
-        bne     LD6
-LD7:    jmp     FNENDR
-
-; LTBPTR2 -- the same pointer, for the row being drawn rather than the one
-; selected.
-LTBPTR2: lda    #(FNRPLY+1)&$FF
-        sta     FNPTRL
-        lda     #(FNRPLY+1)>>8
-        sta     FNPTRH
-        ldx     CDIDX
-        beq     LTC2
-LTC1:   lda     FNPTRL
-        clc
-        adc     #TBSTRID
-        sta     FNPTRL
-        bcc     LTC1A
-        inc     FNPTRH
-LTC1A:  dex
-        bne     LTC1
-LTC2:   rts
+        bne     LDR3
+        beq     LDR5            ; always
+LDR4:   lda     #' '
+        sta     FNRSEL+FH_TCHR
+        dex
+        bne     LDR4
+LDR5:   jsr     FNFCHK          ; half a row in: a frame checkpoint, for the
+        lda     #' '            ;   whole-list draw that runs past the mark
+        jsr     FNCHR
+        jsr     FNCHR
+        ldy     #TBPLYRS
+        ldx     #6
+LDR6:   lda     (FNPTRL),y
+        beq     LDR9
+        sta     FNRSEL+FH_TCHR
+        iny
+        dex
+        bne     LDR6
+LDR9:   jmp     FNENDR
 
 RLTITL  EQU     0
-RLIST0  EQU     3
-RLSEAT  EQU     15
-RLFOOT  EQU     19
+RLIST0  EQU     2               ; the bar can be on row 2 and below
+RLNONE  EQU     RLIST0+MAXTBL
+RLFOOT  EQU     TROWS-1
+TBNMLEN EQU     21
 
-LSTITL: DB      "5 CARD STUD",0
-LSNONE: DB      "NO TABLES",0
-LSFOOT: DB      "FIRE TO SIT",0
-
-; The lobby is a list, so its rows are plain: no seat bands to separate.
-CDBGT:  DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK
-        DB      CGREEN                  ; row 21: back to the felt
+LSTITL: DB      " 5 CARD STUD",0
+LSNONE: DB      " NO TABLES",0
+LSFOOT: DB      " FIRE SIT  RIGHT LIST  SELECT NAME",0
 
         INCLUDE "cdlib.inc"
         INCLUDE "state.inc"
-        INCLUDE "cdisp.inc"
+        INCLUDE "cdisp36.inc"
 
         END

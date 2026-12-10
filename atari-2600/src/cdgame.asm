@@ -7,8 +7,6 @@
         CPU     6502
         INCLUDE "vcs.inc"
 
-PAD3    EQU     $81             ; the display kernel's 3-cycle pad target
-SAVSP   EQU     $82             ; the stack pointer, parked across the kernel
 
         INCLUDE "fujinet.inc"
         INCLUDE "cddefs.inc"
@@ -39,8 +37,7 @@ GENTRY: lda     #2
         sta     VBLANK
         lda     CDENT
         cmp     #ENGRUN         ; BANKCMP has composed it: nothing to do but
-        beq     GRUN            ;   draw, and DINIT must NOT run again -- it
-                                ;   would clear the bar GBAR just set
+        beq     GRUN            ;   draw
         cmp     #ENGCOLD
         bne     GWARM
 
@@ -51,33 +48,30 @@ GENTRY: lda     #2
         lda     #0
         sta     CDMOVE
         sta     CDSEL
-        sta     CDMVTOP
         sta     CDLRPG
         sta     CDCLK
-        sta     CDSELHD
+        sta     CDKEYL
 ; The banner's baseline is armed SILENTLY, so a hand that finished before we
 ; sat down is never announced as if we had seen it. Zero is the right
 ; baseline: a NUL-padded lastResult sums to zero and matches.
         sta     CDLRSUM
         lda     #$FF
-        sta     CDBAR           ; no bar until a menu asks for one
         sta     CDPRVAC
         sta     CDPRVRD
-        jsr     DINIT
+        lda     #CWHITE
+        sta     CDINK
         jsr     FNCLS
         jmp     GRUN
 
 ; Back from a poll. BANKNET has already set CDPOLL and either cleared CDERR or
 ; left the failure in it.
-GWARM:  jsr     DINIT
-        lda     CDERR
+GWARM:  lda     CDERR
         beq     GW1
         jsr     GFAIL
         jmp     GRUN
-; The recompose is twenty-one rows and about 12,900 cycles, which is four
-; times the vblank budget and cannot happen inside a frame. BANKCMP does it in
-; a frame of its own that is exactly 262 scanlines long, so the picture stays
-; where it is. See cdcomp.asm.
+; The recompose is fourteen rows, several times the vblank budget, so it
+; cannot happen inside a frame. BANKCMP does it a chunk per frame with the
+; picture up. See cdcomp.asm.
 GW1:    lda     #ENDRAW
         sta     CDENT
         lda     #BANKCMP
@@ -104,28 +98,13 @@ GRUN:   jsr     DFRAME
 ;
 ; A transaction takes far longer than a frame, but it no longer stalls the
 ; picture: BANKNET waits through DFRAME, so the table stays on screen for the
-; whole round trip. What is still a stall is GWARM's recompose on the way back
-; -- one frame of composing twenty-one rows, which is work and not waiting.
+; whole round trip, and BANKCMP recomposes it a chunk per frame.
 APPVBL: jsr     SNDTICK
         jsr     INREPT
+        ora     CDKEYL          ; and what was pressed while BANKCMP composed
         sta     CDINP
-
-; SELECT is a LEVEL, not an edge: hold it and every seat's value field shows
-; that seat's purse instead of its bet. Only the CHANGE costs a redraw.
-        lda     INCUR
-        and     #IN_SEL
-        beq     APV1
-        lda     #1
-APV1:   cmp     CDSELHD
-        beq     APV2
-        sta     CDSELHD
-; Sixteen rows, which is five times the vblank budget: composing it here would
-; push the picture down the screen by everything it cost. BANKCMP, like the
-; recompose after a poll.
-        lda     #ENDRSEA
-        sta     CDENT
-        lda     #BANKCMP
-        jmp     CDGOTO
+        lda     #0
+        sta     CDKEYL
 
 ; The in-game menu: resume, how to play, or leave the table. EITHER GESTURE
 ; OPENS IT, and RESET is the one to reach for -- it is the only labelled button
@@ -140,7 +119,7 @@ APV1:   cmp     CDSELHD
 ; until its own timeout, and the table went on listing a player who had gone.
 ; The menu's LEAVE gives it up properly, so RESET now opens the menu instead of
 ; taking the decision itself.
-APV2:   lda     CDINP
+        lda     CDINP
         and     #IN_LEFT|IN_RST
         beq     APV3
         lda     #BANKMNU
@@ -199,6 +178,8 @@ GMU1:   lda     CDACT
         bne     GMU2
 GMU1S:  lda     CDACT
         sta     CDPRVAC
+        lda     CDSEL           ; the row the compose put the '>' on
+        sta     CDIDX
         lda     #1
         cmp     CDNMV           ; never default to FOLD, unless FOLD is all
         bcc     GMU1A           ;   there is
@@ -210,25 +191,48 @@ GMU1A:  sta     CDSEL
         sta     CDTICK
         lda     #SNDTURN
         jsr     SNDFIRE
+; TWO ROWS, NOT FIVE. cdcomp drew this menu from this reply a frame ago; what
+; the fresh turn changes is where the '>' is and the clock beside it. A turn
+; with all five move rows redrawn in one vblank runs past the mark, and that
+; frame comes out a line long.
+;
+; A FRESH TURN RETIRES THE BANNER: GBAR leaves a showing banner alone, and the
+; move menu must not wait out its three seconds while the clock runs. That is
+; the one case the panel is not this menu, so it is drawn whole.
+        lda     CDLRPG
+        beq     GMU1R
+        lda     #0
+        sta     CDLRPG
         jsr     GBAR
+        jmp     GMU2
+GMU1R:  jsr     GBONE           ; the row the '>' leaves
+        lda     CDSEL
+        sta     CDIDX
+        jsr     GBONE           ; and the one it lands on, with the clock
 
+; A cursor key changes two rows, the one it leaves and the one it lands on.
 GMU2:   lda     CDINP           ; the newly-pressed mask, from APPVBL
         and     #IN_UP
         beq     GMU3
         lda     CDSEL
         beq     GMU3
+        sta     CDIDX
         dec     CDSEL
-        jsr     GBAR
+        jmp     GMU3A
 GMU3:   lda     CDINP
         and     #IN_DOWN
         beq     GMU4
         lda     CDSEL
+        sta     CDIDX
         clc
         adc     #1
         cmp     CDNMV
         bcs     GMU4
         sta     CDSEL
-        jsr     GBAR
+GMU3A:  jsr     GBONE           ; the row it left
+        lda     CDSEL
+        sta     CDIDX
+        jsr     GBONE           ; and the row it is on
 GMU4:   lda     CDINP
         and     #IN_FIRE
         bne     GMUSUB
@@ -243,7 +247,9 @@ GMU4:   lda     CDINP
         dec     CDCLK
         bne     GMU4A
         jmp     GMUSUB          ; expired: send the highlight
-GMU4A:  jsr     GBAR            ; repaint just for the two clock digits
+GMU4A:  lda     CDSEL           ; repaint the clock's row alone
+        sta     CDIDX
+        jmp     GBONE
 GMU5:   rts
 
 ; GMUSUB -- stage the selected move. It goes out on the next poll, which is
@@ -279,32 +285,10 @@ GMVC2:  lda     #0
         sta     CDMOVE,y
         rts
 
-; ---------------------------------------------------------------------------
-; CDBGT -- the background of each row, indexed 0-21.
-;
-; Twenty-TWO entries: the seam line at the bottom of row 20 programmes row 21,
-; which does not exist, and making that entry felt is what turns the handover
-; to the bottom band into a colour the kernel was going to write anyway.
-;
-; Seats alternate black and near-black in pairs. Eight two-row seats with no
-; gap between them run together otherwise, and there is no row to spare for a
-; rule.
-CDBGT:  DB      CBLACK                          ; 0   the pot and your purse
-        DB      CBLACK,CBLACK                   ; 1-2   seat 0 -- you
-        DB      CDARK,CDARK                     ; 3-4   seat 1
-        DB      CBLACK,CBLACK                   ; 5-6   seat 2
-        DB      CDARK,CDARK                     ; 7-8   seat 3
-        DB      CBLACK,CBLACK                   ; 9-10  seat 4
-        DB      CDARK,CDARK                     ; 11-12 seat 5
-        DB      CBLACK,CBLACK                   ; 13-14 seat 6
-        DB      CDARK,CDARK                     ; 15-16 seat 7
-        DB      CBLACK,CBLACK,CBLACK,CBLACK     ; 17-20 the bottom bar
-        DB      CGREEN                          ; 21    back to the felt
-
         INCLUDE "cdlib.inc"
         INCLUDE "sound.inc"
         INCLUDE "state.inc"
         INCLUDE "render.inc"
-        INCLUDE "cdisp.inc"
+        INCLUDE "cdisp36.inc"
 
         END

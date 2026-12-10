@@ -1,8 +1,8 @@
 ; cdtail.asm -- the fixed half: the trampoline, the shared transport, and the
 ; cold stub.
 ;
-; $1800-$1F1F is the cartridge's mailbox -- text planes, reply window, control
-; page, TX page, status -- and the cartridge paints it. The client owns
+; $1800-$1F1F is the cartridge's mailbox -- the reply window, control page,
+; TX page and status -- and the cartridge paints it. The client owns
 ; $1F20-$1FFB, which fuji_mailbox.h calls the fixed tail, plus the vectors.
 ;
 ; Everything here has to be at an address that does not move, for three
