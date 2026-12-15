@@ -27,18 +27,25 @@ fujinet-config's `coleco/font.txt`, the font the card's ROM and CONFIG use.
 
 ## Playing it
 
+    support/zxspectrum/live.sh [TAP] [--model spec128]
+
+Opens a MAME window with the card on the live tape, `r2r/zxspectrum/fcs.tap`, against the
+production server; close it to end. The name you give and the game's settings are kept for
+the next time in `build/zxspectrum/run/window-live` (delete it to start over).
+
     support/zxspectrum/play.sh [TAP] [--model spec128]
 
-Opens a MAME window on the tape (private server, never the live one); close it to end.
+The same on `build/zxspectrum/fcs-rig.tap` against a private server of its own.
 
 ## The rig
 
-`run.sh SCENARIO build/zxspectrum/fcs-rig.tap [--model DRIVER] [--show]` plays a scenario in MAME's Spectrum with
+`run.sh SCENARIO build/zxspectrum/fcs-rig.tap [--model DRIVER] [--show] [--live]` plays a scenario in MAME's Spectrum with
 the card in its expansion slot (the card's `pico/zxspectrum/emu` in fujinet-firmware,
 grafted into its own MAME tree, `$MAME`, default `~/Workspace/mame-zx-5cs`) against a
 private 5 Card Stud server and a private fujinet-pc (a copy of `$FNPC`'s, built with
 `FUJI_EOL="\r"`), never the live server: a tape is refused unless it was built for
-`http://127.0.0.1:8097/`. The steps are the card's `zxtext.lua`, read through `shots.lua`,
+`http://127.0.0.1:8097/`; with `--live` it is the other way round, the live tape against the
+production server and no private one. The steps are the card's `zxtext.lua`, read through `shots.lua`,
 which takes a snapshot every `ZX_SNAP_EVERY` seconds (default 2; `ZX_SNAP_FROM` and
 `ZX_SNAP_UNTIL` bound them) into `build/zxspectrum/run/<scenario>/snap/<driver>/`.
 
