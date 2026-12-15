@@ -72,10 +72,16 @@ bool always_render_full_cards = 0;
 // 0: green felt, 1: blue felt (the menu's color toggle)
 unsigned char colorMode;
 
-static uint8_t feltAttr;      // white ink on the felt: text, card caps
+static uint8_t feltText;      // text on the felt: black ink (white on the blue felt)
+static uint8_t capAttr;       // white ink on the felt: the cards' caps
 static uint8_t chipAttr;      // yellow ink on the felt: chips, frames
 static uint8_t backAttr;      // a back: white lattice on its color
 static uint8_t cornerAttr;    // the felt's corners against the black
+
+// Where the lifted card stands, its box's top left cell as drawCard() was
+// given it; LIFT_NONE when there is none
+#define LIFT_NONE 0xFF
+static uint8_t liftCol = LIFT_NONE, liftRow;
 
 static uint8_t kinds[WIDTH * HEIGHT];
 static bool noFly;            // the logo's and the corners' cards are not dealt
@@ -85,7 +91,8 @@ static void setPalette(void)
   static uint8_t paper;
 
   paper = colorMode ? ZX_BLUE : ZX_GREEN;
-  feltAttr = ATTR(paper, ZX_WHITE);
+  feltText = ATTR(paper, colorMode ? ZX_WHITE : ZX_BLACK);
+  capAttr = ATTR(paper, ZX_WHITE);
   chipAttr = ATTR(paper, ZX_YELLOW);
   backAttr = ATTR(colorMode ? ZX_RED : ZX_BLUE, ZX_WHITE);
   cornerAttr = ATTR(ZX_BLACK, paper);
@@ -110,7 +117,7 @@ static void put(uint8_t col, uint8_t row, const uint8_t *glyph, uint8_t attr, ui
 
 static uint8_t textAttr(uint8_t row)
 {
-  return row >= STATUS_ROW ? ATTR_STATUS : feltAttr;
+  return row >= STATUS_ROW ? ATTR_STATUS : feltText;
 }
 
 static void putChar(uint8_t col, uint8_t row, char chr, uint8_t attr)
@@ -162,7 +169,7 @@ void initGraphics()
   setPalette();
   z80_outp(0xFE, ZX_BLACK);
   BORDCR = ATTR(ZX_BLACK, ZX_WHITE);
-  clearRows(0, PLAY_ROWS - 1, feltAttr);
+  clearRows(0, PLAY_ROWS - 1, feltText);
   clearRows(STATUS_ROW, HEIGHT - 1, ATTR_STATUS);
   feltCorners();
 }
@@ -208,8 +215,9 @@ void setColorMode(unsigned char mode)
 // The table, the status panel left as it is: a screen may set it first
 void resetScreen()
 {
-  clearRows(0, PLAY_ROWS - 1, feltAttr);
+  clearRows(0, PLAY_ROWS - 1, feltText);
   feltCorners();
+  liftCol = LIFT_NONE;
 }
 
 void drawText(unsigned char col, unsigned char row, const char *text)
@@ -325,7 +333,7 @@ void drawLine(unsigned char col, unsigned char row, unsigned char width)
     return;
   }
   while (width-- && col < WIDTH)
-    put(col++, row, ART_RULE, chipAttr, KIND_TEXT);
+    put(col++, row, ART_RULE, feltText, KIND_TEXT);
 }
 
 void hideLine(unsigned char col, unsigned char row, unsigned char width)
@@ -385,22 +393,31 @@ static void edge(uint8_t col, uint8_t row)
 
 // One column of a card: side 0 its left, 1 its right. body is its 32 bytes
 // of face (top left, top right, bottom left, bottom right). A lifted card
-// stands half a cell higher than the rest.
+// (the player's hole card) stands a whole cell higher than the rest, the
+// felt showing under it.
 static void cardColumn(uint8_t col, uint8_t row, uint8_t side, const uint8_t *body,
                        uint8_t attr, uint8_t kind, bool lifted)
 {
   if (lifted)
   {
-    put(col, row, side ? ART_RISE_TR : ART_RISE_TL, feltAttr, KIND_CAP);
-    put(col, row + 3, ART_BLANK, feltAttr, KIND_FELT);
+    put(col, row + 3, ART_BLANK, feltText, KIND_FELT);
+    row--;
   }
-  else
-  {
-    put(col, row, side ? ART_CAP_TR : ART_CAP_TL, feltAttr, KIND_CAP);
-    put(col, row + 3, side ? ART_CAP_BR : ART_CAP_BL, feltAttr, KIND_CAP);
-  }
+  put(col, row, side ? ART_CAP_TR : ART_CAP_TL, capAttr, KIND_CAP);
+  put(col, row + 3, side ? ART_CAP_BR : ART_CAP_BL, capAttr, KIND_CAP);
   put(col, row + 1, body + side * 8, attr, kind);
   put(col, row + 2, body + 16 + side * 8, attr, kind);
+}
+
+// A card drawn level, or a back, at the lifted card's place: the cap left
+// above it goes
+static void dropLift(uint8_t col, uint8_t row)
+{
+  if (col != liftCol || row != liftRow)
+    return;
+  put(col, row - 1, ART_BLANK, feltText, KIND_FELT);
+  put(col + 1, row - 1, ART_BLANK, feltText, KIND_FELT);
+  liftCol = LIFT_NONE;
 }
 
 static void backCard(uint8_t col, uint8_t row)
@@ -455,6 +472,13 @@ static void faceCard(uint8_t col, uint8_t row, const char *card, bool lifted)
   suit = suitIndex(card[1]);
   body = faces + ((uint16_t)(suit * 13 + rank) << 5);
   attr = suit < 2 ? ATTR_RED : ATTR_INK;
+  if (lifted)
+  {
+    liftCol = col;
+    liftRow = row;
+  }
+  else
+    dropLift(col, row);
   cardColumn(col, row, 0, body, attr, KIND_FACE, lifted);
   cardColumn(col + 1, row, 1, body, attr, KIND_BODY, lifted);
   if (col > 0 && isCard(col - 1, row + 1))
@@ -471,7 +495,7 @@ static void fly(uint8_t col, uint8_t row)
   static uint8_t step, atCol, atRow, idx;
 
   for (idx = 0; idx < 8; idx++)
-    fly_attrs[idx] = (idx < 2 || idx > 5) ? feltAttr : backAttr;
+    fly_attrs[idx] = (idx < 2 || idx > 5) ? capAttr : backAttr;
   fly_glyphs[0] = ART_CAP_TL;
   fly_glyphs[1] = ART_CAP_TR;
   for (idx = 0; idx < 4; idx++)
@@ -511,7 +535,7 @@ static void clearHand(uint8_t col, uint8_t row)
   }
   for (line = row; line < row + 4; line++)
     for (col = first; col <= last; col++)
-      put(col, line, ART_BLANK, feltAttr, KIND_FELT);
+      put(col, line, ART_BLANK, feltText, KIND_FELT);
 }
 
 /**
@@ -526,6 +550,7 @@ void drawCard(unsigned char col, unsigned char row, unsigned char partial, const
 {
   if (partial == PARTIAL_LEFT)
   {
+    dropLift(col, row);
     cardColumn(col, row, 0, back, backAttr, KIND_BODY, false);
     return;
   }
@@ -540,6 +565,7 @@ void drawCard(unsigned char col, unsigned char row, unsigned char partial, const
   {
     if (!doAnim)
       clearHand(col, row);
+    dropLift(col, row);
     backCard(col, row);
     return;
   }
@@ -593,10 +619,9 @@ void drawLogo()
   static uint8_t idx, col;
 
   drawText(WIDTH / 2 - 3, 1, "FujiNet");
-  recolor(WIDTH / 2 - 3, 1, 7, chipAttr);
   col = WIDTH / 2 - (sizeof(title) - 1);
   for (idx = 0; title[idx]; idx++, col += 2)
-    bigChar(col, 3, title[idx], feltAttr);
+    bigChar(col, 3, title[idx], feltText);
   noFly = true;
   for (idx = 0; idx < 5; idx++)
     drawCard(WIDTH / 2 - 5 + idx * 2, 6, FULL_CARD, flush[idx], 0);

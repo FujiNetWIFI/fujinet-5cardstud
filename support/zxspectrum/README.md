@@ -3,7 +3,7 @@
 `src/zxspectrum` is the client for a ZX Spectrum (48K or more: 48K, 128K, +2, +2A, +3) with
 the FujiNet card. It draws on the Spectrum's own bitmap and attributes: green felt, a black
 status panel, and cards drawn as cards, 16x24 pixels, the red suits red and the black
-black, the court cards with little figures. The player's own hole card stands half a cell
+black, the court cards with little figures. The player's own hole card stands a cell
 higher than the rest; others' hole cards show as a sliver of their back. Dealt cards fly
 from the pot. Sound is the beeper.
 
@@ -20,8 +20,10 @@ turns the felt blue and back; the choice is saved with the other settings.
 ## The pictures
 
 `mkart.py` draws them from text: the ranks, suits, figures, backs, caps, chip and frames,
-written to `src/zxspectrum/art.c` and `art.h`, and `font.bin` for the rig. `font.txt` is
-fujinet-config's `coleco/font.txt`, the font the card's ROM and CONFIG use.
+written to `src/zxspectrum/art.c` and `art.h`, and `font.bin` for the rig. The font is the
+Namco arcade font of the Adam, MSX and ColecoVision clients (`src/adam/font.bin`), with the
+lower case drawn for it in fujinet-rss-ticker's `tools/adamfont.py`. Text on the green felt
+is black (white on the blue felt).
 
     support/zxspectrum/mkart.py [--preview build/zxspectrum/preview.png]
 

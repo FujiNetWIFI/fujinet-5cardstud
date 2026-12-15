@@ -141,7 +141,9 @@ export FUJINET_TCP=127.0.0.1:$BOIP
 python3 -I "$ZX_CARD/../common/tools/fnmount.py" --clear --no-mount "0=/zx/run/fcs.tap" \
     > "$OUT/mount.log"
 
-export ZX_STEPS=$SCEN ZX_FONTS=$HERE/font.bin ZX_TEXT_LUA=${ZX_TEXT_LUA:-$ZX_CARD/emu/zxtext.lua}
+# the screen read in the game's font and in the card's (CONFIG's)
+export ZX_STEPS=$SCEN ZX_FONTS=$HERE/font.bin:$ZX_CARD/build/gen/font.bin
+export ZX_TEXT_LUA=${ZX_TEXT_LUA:-$ZX_CARD/emu/zxtext.lua}
 ARGS=("$MODEL" -exp fujinet -rompath "$ROMS" -skip_gameinfo
       -autoboot_script "$HERE/shots.lua" -snapshot_directory "$OUT/snap"
       -cfg_directory "$OUT/cfg" -nvram_directory "$OUT/nvram")

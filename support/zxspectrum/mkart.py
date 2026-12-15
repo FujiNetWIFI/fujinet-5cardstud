@@ -11,12 +11,12 @@ is a 16x16 picture in one color: the rank and a small suit down the left, a big 
 figure) on the right. Column 0 is left clear for the line the client draws where a card
 sits against the one before it, column 1 to keep that line off the rank.
 
-The font is fujinet-config's coleco/font.txt (CONFIG's, on the card's ROM too).
+The font is the Namco arcade font of the Adam, MSX and ColecoVision clients (src/adam/
+font.bin), with the lower case fujinet-rss-ticker's tools/adamfont.py draws for it.
 --preview draws every card, the backs and the other pieces in the Spectrum's colors.
 """
 
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -280,9 +280,6 @@ PIECES = {
                "........", "........", "........", "........"],
     "cap_br": ["########", "########", "#######.", "######..",
                "........", "........", "........", "........"],
-    # a card raised half a cell: its whole top row
-    "rise_tl": ["..######", ".#######"] + ["########"] * 6,
-    "rise_tr": ["######..", "#######."] + ["########"] * 6,
     # a chip: round, its edge notched
     "chip": ["..####..",
              ".#.##.#.",
@@ -316,7 +313,7 @@ PIECES = {
     "felt_br": ["########", "########", "########", "########",
                 "#######.", "#######.", "######..", "####...."],
 }
-PIECE_ORDER = ["blank", "block", "cap_tl", "cap_tr", "cap_bl", "cap_br", "rise_tl", "rise_tr",
+PIECE_ORDER = ["blank", "block", "cap_tl", "cap_tr", "cap_bl", "cap_br",
                "chip", "frm_tl", "frm_tr", "frm_bl", "frm_br", "frm_h", "frm_v", "rule",
                "felt_tl", "felt_tr", "felt_bl", "felt_br"]
 
@@ -377,28 +374,56 @@ def piece_bytes(rows):
     return [sum(0x80 >> idx for idx, cell in enumerate(line) if cell == "#") for line in rows]
 
 
-def parse_font(path):
-    glyphs, code, rows = {}, None, []
-    for line in open(path, encoding="utf-8"):
-        line = line.rstrip("\n")
-        is_row = code is not None and re.match(r"^[#.]{8}", line) is not None
-        if not is_row and (line.startswith("#") or not line.strip()):
-            continue
-        if line.startswith("= "):
-            if code is not None:
-                glyphs[code] = rows
-            name = line[2:].split()[0] if line[2:].strip() else " "
-            if line[2:3] == " " or line[2:] == " ":
-                name = " "
-            code = int(name[1:], 16) if name.startswith("$") and len(name) > 1 else ord(name[0])
-            rows = []
-        elif code is not None and len(line) >= 8:
-            rows.append(sum(0x80 >> idx for idx, cell in enumerate(line[:8]) if cell == "#"))
-    if code is not None:
-        glyphs[code] = rows
-    data = []
-    for code in range(0x20, 0x80):
-        data += (glyphs.get(code, []) + [0] * 8)[:8]
+# The lower case drawn for the Namco font in fujinet-rss-ticker's tools/adamfont.py: 7 columns
+# (the 8th is the gap) on the capitals' baseline, x-height rows 2-6, ascenders from row 0,
+# descenders folded into row 7. Rows not given are blank.
+LOWER = {
+    "a": {2: ".####..", 3: ".....##", 4: ".######", 5: "##...##", 6: ".######"},
+    "b": {0: "##.....", 1: "##.....", 2: "######.", 3: "##...##", 4: "##...##", 5: "##...##",
+          6: "######."},
+    "c": {2: ".#####.", 3: "##.....", 4: "##.....", 5: "##.....", 6: ".#####."},
+    "d": {0: ".....##", 1: ".....##", 2: ".######", 3: "##...##", 4: "##...##", 5: "##...##",
+          6: ".######"},
+    "e": {2: ".#####.", 3: "##...##", 4: "#######", 5: "##.....", 6: ".#####."},
+    "f": {0: "...###.", 1: "..##...", 2: "######.", 3: "..##...", 4: "..##...", 5: "..##...",
+          6: "..##..."},
+    "g": {2: ".######", 3: "##...##", 4: "##...##", 5: ".######", 6: ".....##", 7: ".#####."},
+    "h": {0: "##.....", 1: "##.....", 2: "######.", 3: "##...##", 4: "##...##", 5: "##...##",
+          6: "##...##"},
+    "i": {0: "..##...", 2: ".###...", 3: "..##...", 4: "..##...", 5: "..##...", 6: ".####.."},
+    "j": {0: "....##.", 2: "...###.", 3: "....##.", 4: "....##.", 5: "....##.", 6: "##..##.",
+          7: ".####.."},
+    "k": {0: "##.....", 1: "##.....", 2: "##..##.", 3: "##.##..", 4: "####...", 5: "##.##..",
+          6: "##..##."},
+    "l": {0: ".###...", 1: "..##...", 2: "..##...", 3: "..##...", 4: "..##...", 5: "..##...",
+          6: ".####.."},
+    "m": {2: "###.##.", 3: "##.#.##", 4: "##.#.##", 5: "##.#.##", 6: "##...##"},
+    "n": {2: "######.", 3: "##...##", 4: "##...##", 5: "##...##", 6: "##...##"},
+    "o": {2: ".#####.", 3: "##...##", 4: "##...##", 5: "##...##", 6: ".#####."},
+    "p": {2: "######.", 3: "##...##", 4: "##...##", 5: "######.", 6: "##.....", 7: "##....."},
+    "q": {2: ".######", 3: "##...##", 4: "##...##", 5: ".######", 6: ".....##", 7: ".....##"},
+    "r": {2: "##.###.", 3: "###..##", 4: "##.....", 5: "##.....", 6: "##....."},
+    "s": {2: ".######", 3: "##.....", 4: ".#####.", 5: ".....##", 6: "######."},
+    "t": {0: "..##...", 1: "..##...", 2: "######.", 3: "..##...", 4: "..##...", 5: "..##...",
+          6: "...###."},
+    "u": {2: "##...##", 3: "##...##", 4: "##...##", 5: "##...##", 6: ".######"},
+    "v": {2: "##...##", 3: "##...##", 4: "##...##", 5: ".##.##.", 6: "..###.."},
+    "w": {2: "##...##", 3: "##.#.##", 4: "##.#.##", 5: "#######", 6: ".##.##."},
+    "x": {2: "##...##", 3: ".##.##.", 4: "..###..", 5: ".##.##.", 6: "##...##"},
+    "y": {2: "##...##", 3: "##...##", 4: "##...##", 5: ".######", 6: ".....##", 7: ".#####."},
+    "z": {2: "#######", 3: "....##.", 4: "..###..", 5: ".##....", 6: "#######"},
+}
+
+
+def namco_font():
+    """Characters 20h-7Fh, 8 bytes each: src/adam/font.bin, its a-z (copies of A-Z) drawn anew."""
+    data = list(open(os.path.join(REPO, "src", "adam", "font.bin"), "rb").read())
+    assert len(data) == 96 * 8
+    for char, rows in LOWER.items():
+        base = (ord(char) - 0x20) * 8
+        for line in range(8):
+            cells = rows.get(line, ".......")
+            data[base + line] = sum(0x80 >> idx for idx, cell in enumerate(cells) if cell == "#")
     return data
 
 
@@ -414,7 +439,7 @@ def c_array(name, data, per_line=16, comment=None):
 
 
 def write_sources():
-    font = parse_font(os.path.join(HERE, "font.txt"))
+    font = namco_font()
     faces = []
     for suit in SUITS:
         for rank in RANK_ORDER:
@@ -442,7 +467,7 @@ def write_sources():
     body = ["#ifdef BUILD_ZXSPECTRUM", "",
             "/* art.c -- written by support/zxspectrum/mkart.py: edit that, not this. */", "",
             "#include \"art.h\"", "",
-            c_array("font", font, comment="fujinet-config's coleco/font.txt"), "",
+            c_array("font", font, comment="the Namco font (src/adam/font.bin) with lower case"), "",
             c_array("faces", faces), "", c_array("back", back), "",
             c_array("pieces", pieces, per_line=8), "", "#endif /* BUILD_ZXSPECTRUM */", ""]
     with open(os.path.join(SRC, "art.c"), "w") as out:
@@ -509,16 +534,14 @@ def preview(path, font, faces, back, pieces):
         idx = SUITS.index(suit) * 13 + RANK_ORDER.index(rank)
         cells = faces[idx * 32:idx * 32 + 32]
         ink = RED if suit in "hd" else BLACK
-        if lifted:
-            scr.cell(col, row, piece("rise_tl"), GREEN, WHITE)
-            scr.cell(col + 1, row, piece("rise_tr"), GREEN, WHITE)
+        if lifted:                      # the whole card a cell higher, the felt below it
             scr.cell(col, row + 3, piece("blank"), GREEN, WHITE)
             scr.cell(col + 1, row + 3, piece("blank"), GREEN, WHITE)
-        else:
-            scr.cell(col, row, piece("cap_tl"), GREEN, WHITE)
-            scr.cell(col + 1, row, piece("cap_tr"), GREEN, WHITE)
-            scr.cell(col, row + 3, piece("cap_bl"), GREEN, WHITE)
-            scr.cell(col + 1, row + 3, piece("cap_br"), GREEN, WHITE)
+            row -= 1
+        scr.cell(col, row, piece("cap_tl"), GREEN, WHITE)
+        scr.cell(col + 1, row, piece("cap_tr"), GREEN, WHITE)
+        scr.cell(col, row + 3, piece("cap_bl"), GREEN, WHITE)
+        scr.cell(col + 1, row + 3, piece("cap_br"), GREEN, WHITE)
         for quad, (dcol, drow) in enumerate(((0, 1), (1, 1), (0, 2), (1, 2))):
             data = list(cells[quad * 8:quad * 8 + 8])
             if divider and dcol == 0:
@@ -548,7 +571,9 @@ def preview(path, font, faces, back, pieces):
     card(16, 17, "3", "s", divider=True)
     back_card(20, 17)
     scr.cell(24, 18, piece("chip"), GREEN, YELLOW)
-    scr.text(25, 18, "120", font)
+    scr.text(25, 18, "120", font, GREEN, BLACK)
+    scr.text(1, 15, "Jim Bot  Kirk Bot  Rig", font, GREEN, BLACK)
+    scr.text(1, 13, "The quick brown fox jumps", font, GREEN, BLACK)
     scr.cell(24, 20, piece("frm_tl"), GREEN, YELLOW)
     scr.cell(25, 20, piece("frm_h"), GREEN, YELLOW)
     scr.cell(26, 20, piece("frm_tr"), GREEN, YELLOW)
