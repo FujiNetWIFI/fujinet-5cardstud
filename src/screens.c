@@ -657,6 +657,11 @@ void showInGameMenuScreen() {
     drawText(x,y+=2, "    2: HOW TO PLAY");
     drawText(x,y+=2, "    3: TABLE COLOR");
     drawText(x,y+=2, "RESET: KEEP PLAYING");
+#elif defined(BUILD_ZXSPECTRUM)
+    drawText(x-2,y,    "    Q: Quit table");
+    drawText(x-2,y+=2, "    H: How to play");
+    drawText(x-2,y+=2, "    C: Felt color");
+    drawText(x-2,y+=2, "BREAK: Keep playing");
 #else
     drawText(x,y,    TXT("  Q: QUIT TABLE", "  Q: Quit table"));
     drawText(x,y+=2, TXT("  H: HOW TO PLAY", "  H: How to play"));

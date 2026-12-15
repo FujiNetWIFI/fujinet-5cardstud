@@ -1,0 +1,68 @@
+; Sit at the 6-bot AI room and play hands, taking each turn's default move (the bring-in
+; too), through two results
+; table ai6
+; realtime
+; timeout 1500
+boot
+wait "Welcome" 90
+wait "Fold||Post" 300
+sleep 1
+dump
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+dump
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+dump
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+dump
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+dump
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+dump
+key ENTER
+sleep 3
+wait " won||wins" 400
+sleep 1
+dump
+wait "Fold||Post" 300
+sleep 1
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+key ENTER
+sleep 3
+wait "Fold||Post" 300
+sleep 1
+key ENTER
+sleep 3
+wait " won||wins" 400
+sleep 1
+dump
+pass

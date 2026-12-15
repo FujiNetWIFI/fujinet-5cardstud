@@ -1,0 +1,17 @@
+; The Kempston joystick: down the table list, fire to join the 4-bot room
+; timeout 300
+boot
+wait "Choose a table" 90
+sleep 2
+joy 04
+sleep 0.3
+joy 00
+sleep 0.5
+dump
+joy 10
+sleep 0.3
+joy 00
+wait "Waiting on||Post||Fold||You sit down" 90
+sleep 4
+dump
+pass

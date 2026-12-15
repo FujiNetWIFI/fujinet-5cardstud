@@ -20,6 +20,7 @@
 #include "../atari5200/vars.h"
 #include "../model2/vars.h"
 #include "../osic1p/vars.h"
+#include "../zxspectrum/vars.h"
 
 // Platform specific implementations
 unsigned char readJoystick();

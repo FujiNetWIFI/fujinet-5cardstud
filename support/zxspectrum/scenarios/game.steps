@@ -1,0 +1,13 @@
+; Sit at the 6-bot AI room and watch a hand
+; table ai6
+; realtime
+; timeout 200
+boot
+wait "Welcome" 90
+sleep 15
+dump
+sleep 15
+dump
+sleep 15
+dump
+pass

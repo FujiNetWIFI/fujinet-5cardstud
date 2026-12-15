@@ -1,0 +1,9 @@
+; Boot the tape from CONFIG: the welcome screen, then the table list
+; timeout 240
+boot
+wait "Welcome" 90
+dump
+wait "Choose a table" 60
+sleep 2
+dump
+pass

@@ -1,0 +1,24 @@
+; The name entry (no name saved), DELETE, the table list, then Q: the game quits to CONFIG
+; name -
+; timeout 300
+boot
+wait "Enter your name" 90
+sleep 1
+dump
+type "Tomx"
+sleep 1
+key CS+0
+sleep 1
+dump
+sleep 1
+type "m"
+sleep 1
+dump
+key ENTER
+wait "Choose a table" 90
+sleep 1
+dump
+type "q"
+wait "Host Slots" 60
+dump
+pass

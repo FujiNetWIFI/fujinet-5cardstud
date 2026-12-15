@@ -1,0 +1,18 @@
+; The beeper: a deal, the turn chime, the cursor both ways and a move, recorded
+; table ai6
+; realtime
+; wav
+; timeout 200
+boot
+wait "Welcome" 90
+wait "Fold" 120
+sleep 1
+key CS+8
+sleep 1
+key CS+5
+sleep 1
+key CS+5
+sleep 1
+key ENTER
+sleep 8
+pass

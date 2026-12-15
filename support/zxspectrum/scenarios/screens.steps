@@ -1,0 +1,22 @@
+; At the 6-bot room: BREAK opens the menu, C turns the felt blue, H the help, a key back
+; table ai6
+; realtime
+; timeout 300
+boot
+wait "Welcome" 90
+wait "Waiting on||Fold" 120
+key CS+SPACE 0.3
+wait "Keep playing" 20
+sleep 1
+dump
+type "c"
+sleep 2
+dump
+type "h"
+wait "How to play" 20
+sleep 1
+dump
+key ENTER
+sleep 6
+dump
+pass

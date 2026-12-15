@@ -156,6 +156,36 @@ osic1p-dist:
 osic1p-rig:
 	FUJINET_LIB=$(FUJINET_LIB) support/osic1p/build.sh rig
 
+# ZX Spectrum (48K or more) with the FujiNet card, and fujinet-lib's zxspectrum
+# target (not in a release yet: point FUJINET_LIB at a checkout that has it).
+# src/zxspectrum is guarded by BUILD_ZXSPECTRUM the way src/nes is. The
+# program is a tape, r2r/zxspectrum/fcs.tap: a BASIC loader and the code at
+# 32768, which the card boots from slot 1. It draws on the screen itself and
+# reads the keyboard itself, so no stdio. The stack starts at FF58h, under
+# the UDGs at the top of RAM, out of the contended RAM below 8000h; -m leaves
+# a map: the end of BSS has to stay well under it.
+#   make FUJINET_LIB=<fujinet-lib checkout> PLATFORMS=zxspectrum zxspectrum
+# make zxspectrum-rig builds build/zxspectrum/fcs-rig.tap for the private
+# server of the rig in support/zxspectrum (ENDPOINT=http://127.0.0.1:8097/),
+# and leaves no objects behind: they don't rebuild when ENDPOINT changes.
+CFLAGS_EXTRA_ZXSPECTRUM = -DBUILD_ZXSPECTRUM
+LDFLAGS_EXTRA_ZXSPECTRUM = -m -pragma-define:REGISTER_SP=0xFF58 \
+  -pragma-define:CRT_ENABLE_STDIO=0 \
+  -pragma-define:CLIB_FOPEN_MAX=0 \
+  -pragma-define:CLIB_OPEN_MAX=0
+ifneq ($(ENDPOINT),)
+  CFLAGS_EXTRA_ZXSPECTRUM += -DDEFAULT_SERVER_ENDPOINT=$(DSTRING_OPEN)$(ENDPOINT)$(DSTRING_CLOSE)
+endif
+
+.PHONY: zxspectrum-rig
+
+zxspectrum-rig:
+	rm -rf build/fcs/zxspectrum
+	$(MAKE) PLATFORMS=zxspectrum ENDPOINT=http://127.0.0.1:8097/ zxspectrum
+	mkdir -p build/zxspectrum
+	mv r2r/zxspectrum/fcs.tap build/zxspectrum/fcs-rig.tap
+	rm -rf build/fcs/zxspectrum r2r/zxspectrum
+
 # CoCo 3 build: same sources as CoCo 1/2, compiled with -DCOCO3 for the
 # standard 320x200x16 GIME mode. Framebuffer lives at $8000 via MMU
 # Task 1, so the program can occupy more low memory than the CoCo 1/2

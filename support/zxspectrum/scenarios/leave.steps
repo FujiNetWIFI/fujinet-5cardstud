@@ -1,0 +1,16 @@
+; At the 2-bot room: BREAK, Q leaves the table for the table list
+; table ai2
+; realtime
+; timeout 300
+boot
+wait "Welcome" 90
+wait "Waiting on" 120
+key CS+SPACE 0.3
+wait "Keep playing" 20
+type "q"
+wait "Please wait" 20
+dump
+wait "Choose a table" 60
+sleep 1
+dump
+pass
