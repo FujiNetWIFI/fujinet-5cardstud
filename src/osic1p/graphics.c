@@ -55,12 +55,12 @@ void drawBuffer()
 
 void drawTextAt(unsigned char x, unsigned char y, const char *s)
 {
-  vid_text(x, y, s, C_WHITE);
+  vid_text(x, y, s, C_PLAIN);
 }
 
 void drawText(unsigned char x, unsigned char y, const char *s)
 {
-  vid_text(x, y, s, C_WHITE);
+  vid_text(x, y, s, C_PLAIN);
 }
 
 void clearStatusBar()
@@ -133,12 +133,12 @@ void drawChip(unsigned char x, unsigned char y)
 
 void drawBlank(unsigned char x, unsigned char y)
 {
-  vid_put(x, y, ' ', C_WHITE);
+  vid_put(x, y, ' ', C_PLAIN);
 }
 
 void osiTextCursor(unsigned char x, unsigned char y)
 {
-  vid_put(x, y, G_BLOCK, C_WHITE);
+  vid_put(x, y, G_BLOCK, C_PLAIN);
 }
 
 // No inverse video: the active player's name is yellow and bracketed by
@@ -180,7 +180,7 @@ void resetScreen()
   static unsigned char y;
 
   for (y = 0; y < PLAY_ROWS; y++)
-    vid_fill(0, y, WIDTH, ' ', C_WHITE);
+    vid_fill(0, y, WIDTH, ' ', C_PLAIN);
 }
 
 static unsigned char suit_glyph(char s)
@@ -197,9 +197,10 @@ static unsigned char suit_glyph(char s)
   return G_SPADE;
 }
 
-// A card is its rank and suit, the red suits in red. The player's own hole
-// card, which the others can't see, has a thin bar after it, setting it off
-// from the up cards; a face-down one is a checkerboard.
+// A card is its rank and suit on a tile of its color, red for hearts and
+// diamonds and white (grey on the 630) for clubs and spades. The player's own
+// hole card, which the others can't see, has a thin bar after it, setting it
+// off from the up cards; a face-down one is a checkerboard.
 void drawCard(unsigned char x, unsigned char y, unsigned char partial, const char *s, unsigned char isHidden)
 {
   static uint8_t rank, suit, color, mark;
@@ -211,7 +212,7 @@ void drawCard(unsigned char x, unsigned char y, unsigned char partial, const cha
 #if OSI_LAYOUT == 48
     vid_put(x, y, G_BACK, C_BLUE);
     vid_put(x + 1, y, G_BACK, C_BLUE);
-    vid_put(x + 2, y, ' ', C_WHITE);
+    vid_put(x + 2, y, ' ', C_PLAIN);
 #else
     vid_put(x, y, G_BACK, C_BLUE);
     vid_put(x + 1, y, G_BACK, C_BLUE);
@@ -243,12 +244,12 @@ void drawCard(unsigned char x, unsigned char y, unsigned char partial, const cha
 #if OSI_LAYOUT == 48
   vid_put(x, y, rank, color);
   vid_put(x + 1, y, suit, color);
-  vid_put(x + 2, y, mark, C_WHITE);
+  vid_put(x + 2, y, mark, C_PLAIN);
 #else
   vid_put(x, y, rank, color);
-  vid_put(x + 1, y, mark, C_WHITE);
+  vid_put(x + 1, y, mark, C_PLAIN);
   vid_put(x, y + 1, suit, color);
-  vid_put(x + 1, y + 1, ' ', C_WHITE);
+  vid_put(x + 1, y + 1, ' ', C_PLAIN);
 #endif
 }
 
@@ -258,7 +259,7 @@ void drawLine(unsigned char x, unsigned char y, unsigned char w)
 {
   if (y != STATUS_Y)
   {
-    vid_fill(x, y, w, G_RULE, C_WHITE);
+    vid_fill(x, y, w, G_RULE, C_PLAIN);
     return;
   }
   vid_recolor(x, y, w, C_CYAN | C_INVERT);
@@ -272,7 +273,7 @@ void hideLine(unsigned char x, unsigned char y, unsigned char w)
 {
   if (y != STATUS_Y)
   {
-    vid_fill(x, y, w, ' ', C_WHITE);
+    vid_fill(x, y, w, ' ', C_PLAIN);
     return;
   }
   vid_recolor(x, y, w, C_CYAN);
@@ -285,10 +286,10 @@ void hideLine(unsigned char x, unsigned char y, unsigned char w)
 // The four suits in the corners of the play area
 void drawBorder()
 {
-  vid_put(0, 0, G_SPADE, C_WHITE);
+  vid_put(0, 0, G_SPADE, C_PLAIN);
   vid_put(WIDTH - 1, 0, G_HEART, C_RED);
   vid_put(0, PLAY_ROWS - 1, G_DIAMOND, C_RED);
-  vid_put(WIDTH - 1, PLAY_ROWS - 1, G_CLUB, C_WHITE);
+  vid_put(WIDTH - 1, PLAY_ROWS - 1, G_CLUB, C_PLAIN);
 }
 
 void drawLogo()
@@ -303,11 +304,11 @@ void drawLogo()
   x = WIDTH / 2 - 12;
   frame(x, y, 22, 2);
   vid_text(x + 5, y + 1, "F U J I N E T", C_YELLOW);
-  vid_text(x + 6, y + 2, "5 CARD STUD", C_WHITE);
-  vid_put(x + 2, y + 1, G_SPADE, C_WHITE);
+  vid_text(x + 6, y + 2, "5 CARD STUD", C_PLAIN);
+  vid_put(x + 2, y + 1, G_SPADE, C_PLAIN);
   vid_put(x + 21, y + 1, G_HEART, C_RED);
   vid_put(x + 2, y + 2, G_DIAMOND, C_RED);
-  vid_put(x + 21, y + 2, G_CLUB, C_WHITE);
+  vid_put(x + 21, y + 2, G_CLUB, C_PLAIN);
 }
 
 void initGraphics()
