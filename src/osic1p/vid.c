@@ -92,7 +92,7 @@ void vid_init(void)
 
   memset((void *)VRAM, ' ', 0x400);
   memset(vbuf, ' ', sizeof(vbuf));
-  memset(cbuf, C_WHITE, sizeof(cbuf));
+  memset(cbuf, C_PLAIN, sizeof(cbuf));
   memset(dirty, 0, sizeof(dirty));
   direct = false;
 }
@@ -111,7 +111,7 @@ void vid_set_color(bool on)
   VCTRL = LAYOUT_BITS | (on ? VCTRL_CLR : 0);
   if (on)
   {
-    memset((void *)COLORRAM, C_WHITE, 0x400);
+    memset((void *)COLORRAM, C_PLAIN, 0x400);
     // Show the colors the buffer holds
     memset(dirty, 1, sizeof(dirty));
     vid_flush();

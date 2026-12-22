@@ -19,7 +19,10 @@
 #include <stdbool.h>
 #include "vars.h"
 
-// Colors, as the 630 decodes the nibble (CONFIG uses the same ones)
+// Colors, as the 630 decodes the nibble. The 630 draws a cell's background
+// as a dim version of its color, so only C_PLAIN is white on black: the rest
+// are tiles, grey behind white, dark red behind red and so on.
+#define C_PLAIN   0x00
 #define C_WHITE   0x0E
 #define C_RED     0x02
 #define C_GREEN   0x04
