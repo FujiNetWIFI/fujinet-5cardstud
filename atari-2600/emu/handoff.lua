@@ -6,8 +6,9 @@
 -- build is baked with a different one), and forget it on LEAVE.
 --
 -- Run it against a key file the rig has staged (see README).
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 
-local BANK, CDENT, CDCNT, CDNPLR = 0x1F0E, 0xBB, 0xAB, 0xAC
+local CDENT, CDCNT, CDNPLR = 0xBB, 0xAB, 0xAC
 local B_LOB, B_GAM, B_MNU = 0, 1, 3
 
 local space = manager.machine.devices[":maincpu"].spaces["program"]
@@ -41,11 +42,11 @@ end
 
 local sawlist = false
 _G._handofflist = space:install_write_tap(0xAB, 0xAB, "cdcnt", function(offset, data)
-    if data > 0 and ram(BANK) == B_LOB then sawlist = true end
+    if data > 0 and K36.bank() == B_LOB then sawlist = true end
 end)
 
 local function body()
-    local seated = wait(function() return ram(BANK) == B_GAM and ram(CDNPLR) > 0 end,
+    local seated = wait(function() return K36.bank() == B_GAM and ram(CDNPLR) > 0 end,
                         3600, "the table the lobby chose")
     check(seated, "seated without the client's own list")
     check(not sawlist, "the client's table list was never shown")
@@ -53,17 +54,17 @@ local function body()
     check(ram(CDNPLR) > 0, "players on the lobby's server")
     -- a poll is another bank, and only the table takes input: press until it opens
     for attempt = 1, 40 do
-        wait(function() return ram(BANK) == B_GAM end, 600, "the table")
+        wait(function() return K36.bank() == B_GAM end, 600, "the table")
         press("rst")
-        if ram(BANK) == B_MNU then break end
+        if K36.bank() == B_MNU then break end
         frames(5)
-        if ram(BANK) == B_MNU then break end
+        if K36.bank() == B_MNU then break end
     end
-    check(ram(BANK) == B_MNU, "the menu")
+    check(K36.bank() == B_MNU, "the menu")
     frames(20)
     press("down", 2)
     press("fire")                                   -- LEAVE: the key, /leave, /tables
-    wait(function() return ram(BANK) == B_LOB and ram(CDCNT) > 0 end, 3600, "the list after LEAVE")
+    wait(function() return K36.bank() == B_LOB and ram(CDCNT) > 0 end, 3600, "the list after LEAVE")
     check(true, "the list after LEAVE")
     frames(60)
 end

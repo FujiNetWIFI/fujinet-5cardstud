@@ -1,14 +1,15 @@
 -- drive.lua -- type a name, sit down, and play a hand.
 --
--- Waits on the CLIENT'S OWN state -- the live bank at $1F0E and CDENT at $BB
--- -- and never on frame numbers. A network round trip takes as long as the
+-- Waits on the CLIENT'S OWN state -- the console's bank (k36.lua's write tap,
+-- not $1F0E, which names the kernel's bank mid-picture) and CDENT at $BB --
+-- and never on frame numbers. A network round trip takes as long as the
 -- server takes, and a harness that counts frames instead passes on a fast day
 -- and fails on a slow one.
 --
 -- Inputs are EDGE-DETECTED by the client (INSCAN returns only what is newly
 -- pressed), so every press must be released again with frames in between.
 
-local BANK   = 0x1F0E
+local K36    = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 local CDENT  = 0xBB
 local CDCNT  = 0xAB
 local CDNPLR = 0xAC
@@ -54,6 +55,7 @@ _G._drive = emu.add_machine_frame_notifier(function()
         if n > 20 then manager.machine:exit() end
         return
     end
+    if n == 2 then K36.bank() end               -- the tap, from the start
     if n < 120 then return end                  -- let it boot
     sp = sp or manager.machine.devices[":maincpu"].spaces["program"]
 
@@ -67,16 +69,18 @@ _G._drive = emu.add_machine_frame_notifier(function()
         return
     end
 
-    local bank = sp:readv_u8(BANK)
+    local bank = K36.bank()
 
     if phase == "boot" then
         if bank == B_NAM then
             say("the keyboard is up; typing")
-            -- Type "ABC", then DOWN out of the grid (which lands on OK
-            -- from any column) and press it.
-            seq = { "P1 Button 1", "P1 Right", "P1 Button 1",
+            -- The cursor is the character: row 1 is '@' onward, so DOWN and
+            -- RIGHT is 'A'. Type "ABC", then SELECT opens the menu on
+            -- ACCEPT and FIRE takes it.
+            seq = { "P1 Down", "P1 Right", "P1 Button 1",
                     "P1 Right", "P1 Button 1",
-                    "P1 Down", "P1 Down", "P1 Down", "P1 Button 1" }
+                    "P1 Right", "P1 Button 1",
+                    "Select Game", "P1 Button 1" }
             step = 1
             phase = "typing"
         elseif bank == B_LOB then
@@ -92,9 +96,9 @@ _G._drive = emu.add_machine_frame_notifier(function()
             return
         end
         press(seq[step])
-        say("press %-14s sel=%d len=%d cur=%02X prev=%02X",
-            seq[step], sp:readv_u8(CDSEL), sp:readv_u8(0xBF),
-            sp:readv_u8(0xA8), sp:readv_u8(0xA9))
+        say("press %-14s col=%d row=%d len=%d |%s|",
+            seq[step], sp:readv_u8(0x9E), sp:readv_u8(0x9F),
+            sp:readv_u8(0xA0), K36.text(1))
         _G._gap = 4
         step = step + 1
         return
@@ -103,9 +107,9 @@ _G._drive = emu.add_machine_frame_notifier(function()
     if phase == "tolobby" then
         waited = waited + 1
         if waited % 180 == 0 then
-            say("waiting: bank=%d ent=%02X sel=%d len=%d cur=%02X ack=%02X",
-                bank, sp:readv_u8(CDENT), sp:readv_u8(CDSEL),
-                sp:readv_u8(0xBF), sp:readv_u8(0xA8), sp:readv_u8(0x1F00))
+            say("waiting: bank=%d ent=%02X len=%d ack=%02X",
+                bank, sp:readv_u8(CDENT), sp:readv_u8(0xA2),
+                sp:readv_u8(0x1F00))
         end
         if bank == B_LOB then phase = "lobby" end
         if waited > 3600 then say("never reached the lobby"); done(false) end
@@ -115,6 +119,7 @@ _G._drive = emu.add_machine_frame_notifier(function()
     if phase == "lobby" then
         local cnt = sp:readv_u8(CDCNT)
         say("at the lobby, %d tables", cnt)
+        K36.dump(say)
         manager.machine.video:snapshot()
         if cnt == 0 then
             say("the lobby is empty -- nothing to sit at")
@@ -180,9 +185,9 @@ _G._drive = emu.add_machine_frame_notifier(function()
                 sp:readv_u8(0xAE), sp:readv_u8(0xB1), sp:readv_u8(0xB4))
             manager.machine.video:snapshot()
         end
-        -- The card bed, bit for bit, for seat 0. Squinting at a screenshot is
-        -- how the family's display bugs survived; comparing plane bytes is
-        -- how they were found.
+        -- The hand, as the reply has it and as the row shows it. Reading
+        -- the cartridge's own rows is how a display bug is found; squinting
+        -- at a screenshot is how the family's survived.
         if waited == 310 then
             local h = ""
             for i = 0, 10 do
@@ -190,16 +195,7 @@ _G._drive = emu.add_machine_frame_notifier(function()
                 h = h .. (c == 0 and "." or string.char(c))
             end
             say("hand0 '%s'", h)
-            for row = 1, 2 do
-                for pl = 0, 3 do
-                    local o = ""
-                    for l = 0, 5 do
-                        o = o .. string.format("%02X",
-                            sp:readv_u8(0x1800 + pl * 0x80 + row * 6 + l))
-                    end
-                    say("bed r%d p%d %s", row, pl, o)
-                end
-            end
+            K36.dump(say)
         end
         -- Snapshot the interesting moments the moment they happen: a
         -- five-sample-a-minute sweep walks straight past a banner that holds
@@ -207,6 +203,7 @@ _G._drive = emu.add_machine_frame_notifier(function()
         if sp:readv_u8(0xB4) ~= 0 and not _G._shotlr then
             _G._shotlr = true
             say("the end-of-hand banner is up")
+            K36.dump(say)
             manager.machine.video:snapshot()
         end
         if sp:readv_u8(0xAF) > 0 and sp:readv_u8(0xAE) == 0
@@ -214,18 +211,8 @@ _G._drive = emu.add_machine_frame_notifier(function()
             _G._shotmv = true
             say("our turn: %d moves, clock %d",
                 sp:readv_u8(0xAF), sp:readv_u8(0xB1))
+            K36.dump(say)
             manager.machine.video:snapshot()
-        end
-        -- Hold SELECT for a stretch, so the purse overlay lands in a shot.
-        if waited == 600 then
-            manager.machine.ioport.ports[":SWB"].fields["Select Game"]
-                :set_value(1)
-            say("SELECT held: the value fields should show purses")
-        elseif waited == 640 then
-            manager.machine.video:snapshot()
-        elseif waited == 660 then
-            manager.machine.ioport.ports[":SWB"].fields["Select Game"]
-                :set_value(0)
         end
         if waited > tonumber(os.getenv("PLAY_FRAMES") or "1500") then
             done(sp:readv_u8(CDNPLR) > 0)

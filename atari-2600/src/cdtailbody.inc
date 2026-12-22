@@ -1,10 +1,7 @@
 ; cdtailbody.inc -- the contents of the fixed half.
 ;
-; Included by cdtail.asm, which is the copy that becomes the real client's
-; last 2K, AND by layout.asm, whose flat 4K image contains its own fixed half.
-; Sharing the source is what makes the addresses in build/tail.inc true for
-; both: the layout ROM used to include only the generated equates, so every
-; jsr into the shared transport landed on p2bin's filler.
+; Included by cdtail.asm, which is the copy that becomes the client's last 2K.
+; The banks reach it through build/tail.inc, generated from its listing.
 
 ; CDGOTO is not a label: cddefs.inc gives it a fixed address and this ORG is
 ; what makes that true, so the two cannot drift apart. It must be FIRST in the
@@ -15,27 +12,27 @@
 ; ---------------------------------------------------------------------------
 ; CDGOTO -- select bank A and enter it at $1000.
 ;
-; `sta FNRSEL,x` is the documented-safe indexed form: the base low byte is $00
-; so the index cannot carry, which means the dummy read STA abs,X always
-; performs lands on the same address as the write.
-        clc
-        adc     #FH_BANK
-        tax
-        sta     FNRSEL,x
-; RESET THE STACK. A bank switch is a JUMP and nothing ever returns through
-; one, so every switch abandons whatever return addresses were on the stack --
-; and the switches here are taken from inside APPVBL, which DLOOP reaches with
-; a JSR. Two bytes leaked per poll, a poll every ninety frames, and after
-; thirty-five of them the stack had grown down out of $C0-$FF and was
-; overwriting CDMOVE, CDENT and CDFRAME: a bank entry dispatching on an entry
-; code that was really the low byte of a return address.
+; RESET THE STACK FIRST. A bank switch is a JUMP and nothing ever returns
+; through one, so every switch abandons whatever return addresses were on the
+; stack -- and the switches here are taken from inside APPVBL, which DFRAME
+; reaches with a JSR. Two bytes leaked per poll, a poll every ninety frames,
+; and after thirty-five of them the stack had grown down out of $C0-$FF and
+; was overwriting CDMOVE, CDENT and CDFRAME.
 ;
-; This is the one place it can be got right once. The store above has already
-; switched the bank, but these instructions are fetched from the FIXED tail,
-; which is not banked, so they still execute.
+; KGO is the same switch WITHOUT the reset: the display's way into the
+; kernel's banks, with S already the kernel's (cdisp36.inc).
+;
+; `sta FNRSEL+FH_BANK,x` is the documented-safe indexed form: the base low
+; byte is $80 and a bank is below $20, so the index cannot carry and the dummy
+; read STA abs,X always performs lands on the same address as the write.
         ldx     #$FF
         txs
+KGO:    tax
+        sta     FNRSEL+FH_BANK,x
         jmp     $1000
+        IF      KGO<>CDGOTO+3
+        FATAL   "KGO must be CDGOTO's tax"
+        ENDIF
 
 ; ---------------------------------------------------------------------------
 ; The shared transport. tools/mktail.py turns the addresses these assemble to

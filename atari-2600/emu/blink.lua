@@ -5,6 +5,7 @@
 -- closes the picture -- and SUM the time VBLANK is clear. "Was it ever
 -- cleared" is not enough: a bank that clears it in the last few cycles of a
 -- frame it never drew would count as a picture.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 if os.getenv("DRIVE_LUA") then dofile(os.getenv("DRIVE_LUA")) end
 local sp = manager.machine.devices[":maincpu"].spaces["program"]
 local n, lit, opened, run, runs, hist = 0, 0, nil, 0, 0, {}
@@ -29,7 +30,7 @@ _G._bl2 = sp:install_write_tap(0x00, 0x00, "vsync", function(off, data)
     if n > 1 then
         if not drew then
             run = run + 1
-            bankat[#bankat + 1] = sp:readv_u8(0x1F0E)
+            bankat[#bankat + 1] = K36.bank()
         elseif run > 0 then
             runs = runs + 1
             hist[run] = (hist[run] or 0) + 1

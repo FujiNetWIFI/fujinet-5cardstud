@@ -8,12 +8,12 @@
 
 ENDPOINT ?= https://5card.carr-designs.com/
 FUJI_FIRMWARE ?= $(HOME)/Workspace/fujinet-firmware
-MAME_DIR ?= $(HOME)/Workspace/mame
+MAME_DIR ?= $(HOME)/Workspace/mame-a2600
 SECS ?= 200
 
 SRC := $(wildcard src/*.asm src/*.inc)
 
-.PHONY: all layout run runlayout drive smoke frames resettest resetleave shot probe \
+.PHONY: all run drive smoke frames resettest resetleave shots probe \
         hosttest emu clean
 
 all: build/5card.bin
@@ -21,16 +21,9 @@ all: build/5card.bin
 build/5card.bin: $(SRC) build.sh tools/checkbanks.py tools/mktail.py
 	ENDPOINT="$(ENDPOINT)" FUJI_FIRMWARE="$(FUJI_FIRMWARE)" ./build.sh
 
-# The screen with no network at all: the kernel, the colours and the geometry.
-layout: build/layout.bin
-build/layout.bin: $(SRC) build.sh
-	ENDPOINT="$(ENDPOINT)" FUJI_FIRMWARE="$(FUJI_FIRMWARE)" ./build.sh layout
-
 # Interactive, in a window.
 run: all
 	MAME=$(MAME_DIR) ./run.sh 5card
-runlayout: layout
-	MAME=$(MAME_DIR) ./run.sh layout
 
 # Headless. `drive` plays a hand against the live server and snapshots it;
 # `resettest` proves the cartridge's sequence survives the RESET switch.
@@ -55,19 +48,22 @@ resetleave: all
 	    ./run.sh 5card resetleave
 probe: all
 	MAME=$(MAME_DIR) SECS=$(SECS) ./run.sh 5card probe
-shot: layout
-	MAME=$(MAME_DIR) FAST=1 SECS=8 ./run.sh layout shot
+# A snapshot of every screen, for the eye: the keyboard, the list, the table,
+# the move menu, the banner, the menu and its help.
+shots: all
+	MAME=$(MAME_DIR) SECS=$(SECS) ./run.sh 5card shots
 
-# The cartridge half: FN_BLIT_CARD's art is checked bit-for-bit here and
-# nowhere else.
+# The cartridge half: the 36-column kernel's generator, its colours and its
+# suit glyphs are checked here.
 hosttest:
 	$(MAKE) -C $(FUJI_FIRMWARE)/pico/atari-2600/firmware/host_test
 
 # Re-graft the cartridge device into MAME. Needed after ANY edit to a shared
 # firmware source -- MAME compiles its own copies.
 emu:
-	$(FUJI_FIRMWARE)/pico/atari-2600/emu/apply.sh
-	$(MAKE) -C $(MAME_DIR) -j$$(nproc) NOWERROR=1 REGENIE=1
+	$(FUJI_FIRMWARE)/pico/atari-2600/emu/apply.sh $(MAME_DIR)
+	$(MAKE) -C $(MAME_DIR) SUBTARGET=a2600 SOURCES=src/mame/atari/a2600.cpp \
+	    -j$$(nproc) NOWERROR=1 REGENIE=1
 
 clean:
 	rm -rf build

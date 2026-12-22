@@ -12,16 +12,21 @@
 -- desktop, takes a round trip: ACKSEQ is held back for LAG seconds after each
 -- launch.
 --
--- The whole client in one run: the name from the appkey, the table list, a
--- seat, a few polls, a SELECT recompose, the menu, and LEAVE.
+-- The whole client in one run: the name from the appkey, the table list, the
+-- keyboard (SELECT from the list, a character, then CANCEL), a seat, a few
+-- polls, the move cursor, the menu, and LEAVE.
 --
 --   make frames        (needs a server and a fujinet-pc; see the README)
+--
+-- BLANKBANK=<n> also prints what happened in every blank frame in bank n:
+-- a blank frame is legal, but one at the table is a blink.
 
 local LINES, PICTURE, BLANKSLACK = 262, 40, 6
 local LINE = 76 / 1193182               -- seconds per scanline, NTSC
 local LAG = tonumber(os.getenv("LAG") or "0.02")   -- seconds per round trip
 local FNRSEL, FR_SEQ, FNCMT, FNACKS = 0x1D00, 0x10, 0x1DFF, 0x1F00
-local BANK, CDENT, CDCNT, CDNPLR = 0x1F0E, 0xBB, 0xAB, 0xAC
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
+local CDENT, CDCNT, CDNPLR = 0xBB, 0xAB, 0xAC
 local B_LOB, B_GAM, B_NET, B_MNU, B_NAM, B_CMP = 0, 1, 2, 3, 4, 5
 
 local space = manager.machine.devices[":maincpu"].spaces["program"]
@@ -68,7 +73,7 @@ local function judge(what)
     end
     if bad <= 12 then
         print(string.format("BAD FRAME %d: %s in bank %d, entry %02X",
-                            count, what, ram(BANK), ram(CDENT)))
+                            count, what, K36.bank(), ram(CDENT)))
     end
 end
 
@@ -85,15 +90,18 @@ _G._frames = space:install_write_tap(0x00, 0x00, "vsync", function(offset, data)
         else
             nblank = nblank + 1
             local key = string.format("blank bank %d entry %02X, %d lines",
-                                      ram(BANK), ram(CDENT), lines)
+                                      K36.bank(), ram(CDENT), lines)
             ctx[key] = (ctx[key] or 0) + 1
             if math.abs(lines - LINES) > BLANKSLACK then
                 judge(string.format("%d lines, blank", lines))
+            elseif os.getenv("BLANKBANK") and K36.bank() == tonumber(os.getenv("BLANKBANK")) then
+                for index, line in ipairs(events) do print("   blank event " .. line) end
+                print(string.format("BLANK FRAME %d in bank %d, entry %02X", count, K36.bank(), ram(CDENT)))
             end
         end
         if lines ~= LINES then hist[lines] = (hist[lines] or 0) + 1 end
         note(string.format("f%d %d lines %s, bank %d entry %02X step %02X", count, lines,
-                           pic and "picture" or "blank", ram(BANK), ram(CDENT), ram(0xAB)))
+                           pic and "picture" or "blank", K36.bank(), ram(CDENT), ram(0xAB)))
     end
     last, pic = stamp, false
     events = {}
@@ -139,7 +147,8 @@ local function wait(done, limit, what)
 end
 local KEYS = {
     up = {":joyport1:joy:JOY", "P1 Up"}, down = {":joyport1:joy:JOY", "P1 Down"},
-    left = {":joyport1:joy:JOY", "P1 Left"}, fire = {":joyport1:joy:JOY", "P1 Button 1"},
+    left = {":joyport1:joy:JOY", "P1 Left"}, right = {":joyport1:joy:JOY", "P1 Right"},
+    fire = {":joyport1:joy:JOY", "P1 Button 1"},
     sel = {":SWB", "Select Game"}, rst = {":SWB", "Reset Game"},
 }
 local function hold(name, down)
@@ -154,31 +163,41 @@ end
 local function say(format, ...) print("FRAMES: " .. string.format(format, ...)) end
 
 local function body()
+    K36.bank()                                      -- the bank tap
     -- the name (an appkey call), then /tables
-    wait(function() return ram(BANK) == B_LOB and ram(CDCNT) > 0 end, 3600, "the lobby list")
+    wait(function() return K36.bank() == B_LOB and ram(CDCNT) > 0 end, 3600, "the lobby list")
     say("the lobby, %d tables", ram(CDCNT))
     frames(40)
     press("down") press("up")                       -- the list cursor
     frames(20)
+    press("sel")                                    -- the keyboard
+    wait(function() return K36.bank() == B_NAM end, 300, "the keyboard")
+    frames(60)
+    press("down") press("right") press("fire")      -- an 'A'
+    press("sel")                                    -- ACCEPT / CANCEL / CLEAR
+    frames(20)
+    press("down") press("fire")                     -- CANCEL
+    wait(function() return K36.bank() == B_LOB end, 300, "the list again")
+    frames(60)
     press("fire")                                   -- sit down
-    wait(function() return ram(BANK) == B_GAM and ram(CDNPLR) > 0 end, 3600, "a seat")
+    wait(function() return K36.bank() == B_GAM and ram(CDNPLR) > 0 end, 3600, "a seat")
     say("seated, %d players", ram(CDNPLR))
     frames(tonumber(os.getenv("PLAY") or "700"))    -- a handful of polls
-    hold("sel", true) frames(40) hold("sel", false) -- the purses: a recompose
+    press("down") press("up")                       -- the move cursor, if it is ours
     frames(120)
     press("rst")                                    -- the menu
-    wait(function() return ram(BANK) == B_MNU end, 300, "the menu")
+    wait(function() return K36.bank() == B_MNU end, 300, "the menu")
     frames(30)
     press("down") press("up")
     press("fire")                                   -- RESUME
-    wait(function() return ram(BANK) == B_GAM end, 300, "the table again")
+    wait(function() return K36.bank() == B_GAM end, 300, "the table again")
     frames(200)
     press("rst")
-    wait(function() return ram(BANK) == B_MNU end, 300, "the menu again")
+    wait(function() return K36.bank() == B_MNU end, 300, "the menu again")
     frames(20)
     press("down", 2)
     press("fire")                                   -- LEAVE: /leave, then /tables
-    wait(function() return ram(BANK) == B_LOB and ram(CDCNT) > 0 end, 3600, "the lobby after LEAVE")
+    wait(function() return K36.bank() == B_LOB and ram(CDCNT) > 0 end, 3600, "the lobby after LEAVE")
     frames(60)
     local keys = {}
     for lines in pairs(hist) do keys[#keys + 1] = lines end

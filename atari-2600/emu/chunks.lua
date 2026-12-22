@@ -1,5 +1,6 @@
 -- chunks.lua -- how many frames does a recompose take, and do any of them
 -- overrun? Counts consecutive VSYNCs emitted while BANKCMP is live.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 if os.getenv("DRIVE_LUA") then dofile(os.getenv("DRIVE_LUA")) end
 local FRAME, LINE = 1 / 59.92, (1 / 59.92) / 262
 local sp = manager.machine.devices[":maincpu"].spaces["program"]
@@ -8,7 +9,7 @@ _G._ck = sp:install_write_tap(0x00, 0x00, "vsync", function(off, data)
     if (data & 0x02) == 0 then return end
     local t = manager.machine.time:as_double()
     n = n + 1
-    local bank = sp:readv_u8(0x1F0E)
+    local bank = K36.bank()
     -- only INTERIOR compose frames: the first one's gap is the handover, not
     -- a chunk, and it is long by construction.
     if last and bank == 5 and lastbank == 5 then

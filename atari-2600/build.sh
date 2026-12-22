@@ -2,14 +2,13 @@
 # build.sh -- assemble the Atari 2600 5 Card Stud client.
 #
 #   ./build.sh            the client:    build/5card.bin
-#   ./build.sh layout     the screen with no network: build/layout.bin
 #
 # The client is (N+1) x 2048 bytes: N 2K banks then the 2K fixed half, which
 # is the layout vcs_set_image expects. MAME's
 # vcs_cart_slot_device::call_load() accepts only 4096/8192/16384/32768, so N
 # is 1, 3, 7 or 15 and nothing between.
 #
-# Each bank carries its OWN copy of cdlib, cdisp, net and url: the high 2K of
+# Each bank carries its OWN copy of cdlib, cdisp36, net and url: the high 2K of
 # the window is the cartridge's mailbox in its entirety, so there is no fixed
 # code region to share one from. That is why those modules are guarded on
 # CDBANK -- at 2048 bytes a bank, what a bank never calls is worth leaving
@@ -54,7 +53,7 @@ mkdir -p build
 # cannot find would fail the build for the wrong reason.
 python3 "$VCS/tools/checkdefs.py" \
     "$VCS/firmware/include/fuji_mailbox.h" src/fujinet.inc \
-    --extra "FB_CARD=FN_BLIT_CARD,FB_TCELL=FN_BLIT_TCELL,FB_PATH=FN_BLIT_PATH,FB_TEXT=FN_BLIT_TEXT,FH_BSL=FN_HOT_BLIT_SL,FH_BSH=FN_HOT_BLIT_SH,FH_BDL=FN_HOT_BLIT_DL,FH_BDH=FN_HOT_BLIT_DH,FH_BCNT=FN_HOT_BLIT_CNT,FH_BGO=FN_HOT_BLIT_GO,FC_HIDE0=FN_CARD_HIDE0,CDSLOTS=FN_CARD_SLOTS,CDPITCH=FN_CARD_PITCH,CDCARDX=FN_CARD_X0,FP_POPCH=FN_PATH_POPCH,FP_SEL0=FN_PATH_SEL0,FP_SEL1=FN_PATH_SEL1,FP_SEL3=FN_PATH_SEL3,FP_SEED=FN_PATH_SEED,FP_COMMIT=FN_PATH_COMMIT,FNTROW=FN_T_ROWS,FNTCLH=FN_T_CELL_H"
+    --extra "FB_PATH=FN_BLIT_PATH,FH_BSL=FN_HOT_BLIT_SL,FH_BSH=FN_HOT_BLIT_SH,FH_BDL=FN_HOT_BLIT_DL,FH_BDH=FN_HOT_BLIT_DH,FH_BCNT=FN_HOT_BLIT_CNT,FH_BGO=FN_HOT_BLIT_GO,FNBGEN=FN_B_BLITGEN,FP_POPCH=FN_PATH_POPCH,FP_SEL0=FN_PATH_SEL0,FP_SEL1=FN_PATH_SEL1,FP_SEL3=FN_PATH_SEL3,FP_SEED=FN_PATH_SEED,FP_COMMIT=FN_PATH_COMMIT,FB_K36=FN_BLIT_K36,FB_K36BG=FN_BLIT_K36BG,K36COL=FN_K36_COLS,K36ROW=FN_K36_ROWS,K36BK0=FN_K36_BANK0,K36NBK=FN_K36_NBANK,K36BACK=FN_K36_BACK,K36BAR=FN_K36_BAR,K36HRT=FN_K36_HEART,K36DIA=FN_K36_DIAMOND,K36CLB=FN_K36_CLUB,K36SPD=FN_K36_SPADE,FB_K36GLY=FN_BLIT_K36GLYPH,K36USER=FN_K36_USER,K36GLEN=FN_K36_GLYPHLEN"
 
 # Regenerated every run, so a stale value cannot survive an environment
 # change. fujinet-5cardstud's own Channel F port gitignores this file and
@@ -93,17 +92,6 @@ stampclaim() {
     echo "$f: $size bytes"
 }
 
-# ---------------- the layout ROM: one flat 4K image ----------------
-if [ "${1:-}" = "layout" ]; then
-    assemble layout
-    bankfits layout $((0x1800))
-    "$P2BIN" build/layout.p build/layout.bin -r '$1000-$1FFF' -l 0
-    rm -f build/layout.p
-    stampclaim build/layout.bin
-    python3 "$VCS/tools/checkrom.py" build/layout.bin
-    exit 0
-fi
-
 # ---------------- the client: three banks and the fixed half ----------------
 BANKS="cdlobby cdgame cdnet cdmenu cdname cdcomp"
 
@@ -113,14 +101,14 @@ BANKS="cdlobby cdgame cdnet cdmenu cdname cdcomp"
 # those by hand.
 assemble cdtail
 python3 tools/mktail.py build/cdtail.lst \
-    FNRW,FNARM,FNCHK,FNBEG,FNPB,FNPW,FNACK,\
+    KGO,FNRW,FNBEG,FNPB,FNPW,FNACK,\
 FNROWA,FNCHR,FNENDR,FNSPC,NEWFRM,FNFCHK > build/tail.inc
 cat build/tail.inc | tail -1 | sed 's/^; */  tail: /'
 
 parts=()
 for b in $BANKS; do
     assemble "$b"
-    bankfits "$b" $((0x1800))
+    bankfits "$b" $((0x17FD))
     "$P2BIN" "build/$b.p" "build/$b.bin" -r '$1000-$17FF' -l 0
     rm -f "build/$b.p"
     parts+=("build/$b.bin")
@@ -129,10 +117,10 @@ done
 "$P2BIN" build/cdtail.p build/cdtail.bin -r '$1800-$1FFF' -l 0
 rm -f build/cdtail.p
 
-# The two spare banks are the SAME image twice. An image has to be one of four
-# sizes and 16K is the one that fits five banks, so two exist whether or not
-# they are wanted -- and each holds the same stub back to bank 0, so a stray
-# switch lands somewhere sensible rather than in a page of BRK.
+# The spare bank. An image has to be one of four sizes and 16K is the one that
+# fits six banks, so a seventh exists whether or not it is wanted -- and it
+# holds a stub back to bank 0, so a stray switch lands somewhere sensible
+# rather than in a page of BRK.
 assemble cdspare
 bankfits cdspare $((0x1800))
 "$P2BIN" build/cdspare.p build/cdspare.bin -r '$1000-$17FF' -l 0

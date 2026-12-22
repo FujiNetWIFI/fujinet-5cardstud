@@ -12,8 +12,6 @@
         CPU     6502
         INCLUDE "vcs.inc"
 
-PAD3    EQU     $81
-SAVSP   EQU     $82
 
         INCLUDE "fujinet.inc"
         INCLUDE "cddefs.inc"
@@ -26,25 +24,35 @@ CDHASNET EQU    0               ; appkeys are FUJI device calls, not N:
         INCLUDE "../build/tail.inc"
 
 NAMEMAX EQU     8               ; the server's field is nine with the NUL
+NAMEMIN EQU     2               ; C's get_username(): 2 to 8 characters
 
-; The keyboard's grid: three rows of twelve, which is A-Z and 0-9 exactly,
-; then a row of three control cells. Twelve columns will not hold a
-; conventional four-by-sixteen keyboard, and 36 is the number that comes out
-; even.
-KGRIDW  EQU     12
-KGRIDH  EQU     3
-KCELLS  EQU     KGRIDW*KGRIDH
-KOK     EQU     KCELLS+0
-KDEL    EQU     KCELLS+1
-KSPC    EQU     KCELLS+2
-KLAST   EQU     KCELLS+2
-
-RNTITL  EQU     0
-RNNAME  EQU     3
-RNGRID  EQU     6               ; three rows: 6, 7, 8
-RNCTRL  EQU     11
-RNPICK  EQU     14
-RNFOOT  EQU     19
+; The keyboard is the lobby's and CONFIG's: THE CURSOR POSITION IS THE
+; CHARACTER. Thirty-two columns by three rows is 96 cells and ASCII 32..127 is
+; 96 characters, so the grid is exactly full with no shift key and no paging:
+;
+;       ch = 32 + row*32 + col,  and cell 95 ($7F) is the backspace.
+;
+; Colour is per row on this display, so the cursor cannot be a highlighted
+; cell. Its column is shown by a '^' on the row beneath its own, which is why
+; the grid is double-spaced. SELECT opens ACCEPT / CANCEL / CLEAR over it.
+;
+; THE STRING BEING TYPED LIVES IN THE CARTRIDGE, in path buffer 3, the edit
+; scratch, and this bank never holds more than the cursor. ACCEPT commits the
+; scratch into PBNAME; CANCEL leaves PBNAME as it was, because it was never
+; touched. The value row is painted by FB_PATH, since the page the characters
+; go through is write-only.
+EDROWT  EQU     0               ; title
+EDROWV  EQU     1               ; the name so far
+EDROWL  EQU     2               ; "LEN n/8"
+EDROW0  EQU     4               ; grid row r is EDROW0 + r*2, its caret below
+EDGROWS EQU     3
+EDGCOLS EQU     32
+EDCOL0  EQU     2               ; the grid's first column: 32 of 36, centred
+EDROWH  EQU     TROWS-1         ; the keys
+EDDEL   EQU     $7F             ; the last cell: backspace
+EDMROW  EQU     5               ; the menu's title row; its items follow
+EDMITEMS EQU    3
+EDBEEP  EQU     $A5             ; frames left on the refusal's beep
 
         ORG     $1000
 
@@ -54,105 +62,370 @@ NMENTRY: lda    CDENT
         jmp     NMCLR
 NMENT1: lda     #2
         sta     VBLANK
-        jsr     DINIT
-        jsr     FNCLS
-        jsr     CDINKW
+        lda     #CWHITE
+        sta     CDINK
+        lda     #0
+        sta     EDCOL
+        sta     EDROW
+        sta     EDMENU
+        sta     EDBEEP
+        lda     CDENT
+        cmp     #ENEDIT
+        beq     NMSEED
 
 ; Ask the cartridge's adapter for the shared username.
+        jsr     FNCLS
         jsr     AKREAD
-        bne     NMEDIT          ; no appkey, or an empty one: type it
+        bne     NMNEW           ; no appkey, or an empty one: type it
         jmp     NMDONE
-
-; ---------------------------------------------------------------------------
-; The keyboard.
-NMEDIT: lda     #0
-        sta     CDSEL
-        sta     CDNLEN
-        lda     #PBNAME
+NMNEW:  lda     #0
+        sta     CDNLEN          ; no name: CANCEL has nowhere to go
+        sta     EDLEN
+        lda     #FP_SEL3
         jsr     FNWSEL
         jsr     FNWRST
-        jsr     NMDRAW
+        jmp     NMKEYS
+
+; From the table list, to change it: the scratch starts as the name.
+NMSEED: lda     #PBNAME
+        jsr     FNWSEL
+        lda     #FP_SEED
+        sta     FNRSEL+FH_PATHO
+        lda     #FP_SEL3
+        jsr     FNWSEL
+        lda     CDNLEN
+        sta     EDLEN
+NMKEYS: jsr     EDDRAW
         jmp     DLOOP
 
-APPVBL: jsr     INREPT
+; ---------------------------------------------------------------------------
+APPVBL: lda     EDBEEP
+        beq     NAV0
+        dec     EDBEEP
+        bne     NAV0
+        lda     #0
+        sta     AUDV0
+NAV0:   jsr     INREPT
         sta     CDINP
-        and     #IN_LEFT
+        lda     EDMENU
         beq     NAV1
-        lda     CDSEL
-        beq     NAV1
-        dec     CDSEL
-        jsr     NMDRAW
+        jmp     EMKEY
+
 NAV1:   lda     CDINP
         and     #IN_RIGHT
         beq     NAV2
-        lda     CDSEL
-        cmp     #KLAST
-        bcs     NAV2
-        inc     CDSEL
-        jsr     NMDRAW
+        lda     EDCOL
+        cmp     #EDGCOLS-1
+        bcs     NAV9
+        inc     EDCOL
+        jmp     EDCARE
+
 NAV2:   lda     CDINP
-        and     #IN_UP
+        and     #IN_LEFT
         beq     NAV3
-        lda     CDSEL
-        sec
-        sbc     #KGRIDW
-        bcc     NAV3
-        sta     CDSEL
-        jsr     NMDRAW
+        lda     EDCOL
+        beq     NAV9
+        dec     EDCOL
+        jmp     EDCARE
+
 NAV3:   lda     CDINP
         and     #IN_DOWN
         beq     NAV4
-; DOWN out of the last grid row always lands on OK, whatever column it
-; started in. The control row is three cells wide against the grid's twelve,
-; so a straight +12 reaches OK, DEL or SPC depending on where you happened to
-; be and nothing at all from nine of the twelve columns -- which reads as a
-; stuck cursor rather than as a boundary, and put a space on the end of a name
-; that was trying to press OK.
-        lda     CDSEL
-        cmp     #KCELLS
-        bcs     NAV4            ; already on the control row: nowhere below
-        cmp     #KCELLS-KGRIDW
-        bcc     NAV3B           ; not in the last grid row: a plain row step
-        lda     #KOK
-        jmp     NAV3A
-NAV3B:  clc
-        adc     #KGRIDW
-NAV3A:  sta     CDSEL
-        jsr     NMDRAW
+        lda     EDROW
+        cmp     #EDGROWS-1
+        bcs     NAV9
+        jsr     EDCCLR          ; blank the caret row being left
+        inc     EDROW
+        jmp     EDCARE
+
 NAV4:   lda     CDINP
-        and     #IN_FIRE
+        and     #IN_UP
         beq     NAV5
-        jmp     NMFIRE
-NAV5:   rts
+        lda     EDROW
+        beq     NAV9
+        jsr     EDCCLR
+        dec     EDROW
+        jmp     EDCARE
+
+NAV5:   lda     CDINP
+        and     #IN_SEL
+        beq     NAV6
+        lda     #1              ; ACCEPT / CANCEL / CLEAR
+        sta     EDMENU
+        lda     #0
+        sta     CDSEL
+        jmp     EMDRAW
+
+NAV6:   lda     CDINP
+        and     #IN_FIRE
+        beq     NAV9
+        jmp     EDTYPE
+NAV9:   rts
 
 ; ---------------------------------------------------------------------------
-NMFIRE: lda     CDSEL
-        cmp     #KOK
-        beq     NMOK
-        cmp     #KDEL
-        beq     NMBS
-        cmp     #KSPC
-        bne     NMCHR
-        lda     #' '
-        jmp     NMADD
-NMCHR:  jsr     NMGLYPH
-NMADD:  ldx     CDNLEN
-        cpx     #NAMEMAX
-        bcs     NMR
-        sta     FNRSEL+FH_PATHC
-        inc     CDNLEN
-        jmp     NMDRAW
-NMBS:   lda     CDNLEN
-        beq     NMR
-        jsr     FNWPOP
-        dec     CDNLEN
-        jmp     NMDRAW
-NMR:    rts
+; EDCH -- the character under the cursor, in A.
+EDCH:   lda     EDROW
+        asl     a
+        asl     a
+        asl     a
+        asl     a
+        asl     a               ; row * 32 -- at most 64
+        clc
+        adc     EDCOL
+        adc     #32
+        rts
 
-; OK with nothing typed is not OK: the server would see an empty player.
-NMOK:   lda     CDNLEN
-        beq     NMR
+; EDTYPE -- FIRE. Append the character, or back one up. A character a URL
+; cannot carry is refused -- the name goes into every request as it stands --
+; and so is one past NAMEMAX: a beep, rather than silently dropping it.
+EDTYPE: jsr     EDCH
+        cmp     #EDDEL
+        beq     EDBS
+        jsr     EDSAFE
+        bcc     EDERR
+        ldx     EDLEN
+        cpx     #NAMEMAX
+        bcs     EDERR
+        sta     FNRSEL+FH_PATHC
+        inc     EDLEN
+        jmp     EDT8
+EDBS:   lda     EDLEN
+        beq     EDT9            ; already empty; bottoming out is ordinary
+        dec     EDLEN
+        lda     #FP_POPCH
+        sta     FNRSEL+FH_PATHO
+EDT8:   jsr     EDVAL
+        jmp     EDLENR
+EDT9:   rts
+
+; EDERR -- the refusal: a low buzz for eight frames.
+EDERR:  lda     #8
+        sta     AUDC0
+        lda     #28
+        sta     AUDF0
+        lda     #8
+        sta     AUDV0
+        sta     EDBEEP
+        rts
+
+; EDSAFE -- C set if A may go into a URL as it is: A-Z a-z 0-9 - . _ ~.
+EDSAFE: cmp     #'-'
+        beq     EDSY
+        cmp     #'.'
+        beq     EDSY
+        cmp     #'_'
+        beq     EDSY
+        cmp     #'~'
+        beq     EDSY
+        cmp     #'0'
+        bcc     EDSN
+        cmp     #'9'+1
+        bcc     EDSY
+        cmp     #'A'
+        bcc     EDSN
+        cmp     #'Z'+1
+        bcc     EDSY
+        cmp     #'a'
+        bcc     EDSN
+        cmp     #'z'+1
+        bcc     EDSY
+EDSN:   clc
+        rts
+EDSY:   sec
+        rts
+
+; ---------------------------------------------------------------------------
+; EDVAL -- the name row, from the cartridge's own buffer. FB_PATH keeps the
+; row's colour, which EDDRAW's FNCLS gave it.
+EDVAL:  lda     #0
+        sta     FNRSEL+FH_BSL
+        sta     FNRSEL+FH_BSH
+        sta     FNRSEL+FH_BDH
+        lda     #EDROWV
+        sta     FNRSEL+FH_BDL
+        lda     #TCOLS
+        sta     FNRSEL+FH_BCNT
+        lda     #FB_PATH
+        jmp     FNBGO
+
+; EDLENR -- "LEN n/8", so a full name says why it stopped taking characters.
+EDLENR: lda     #EDROWL
+        ldx     #(NSLEN)&$FF
+        ldy     #(NSLEN)>>8
+        jsr     FNROWA
+        jsr     FNSETP
+        jsr     FNSTRA
+        lda     EDLEN
+        ora     #'0'
+        jsr     FNCHR
+        lda     #'/'
+        jsr     FNCHR
+        lda     #'0'+NAMEMAX
+        jsr     FNCHR
+        jmp     FNENDR
+
+; EDGRID -- the grid rows. Drawn once; the cursor never changes them.
+EDGRID: lda     #0
+        sta     CDIDX           ; the grid row
+EDG1:   asl     a
+        clc
+        adc     #EDROW0
+        jsr     FNROWA
+        lda     #EDCOL0
+        jsr     FNSPC
+        lda     CDIDX
+        asl     a
+        asl     a
+        asl     a
+        asl     a
+        asl     a
+        adc     #32             ; the row's first character
+        tax
+        ldy     #EDGCOLS
+EDG2:   txa
+        cmp     #EDDEL
+        bne     EDG3
+        lda     #'<'            ; the backspace cell, drawn as what it does
+EDG3:   jsr     FNCHRK
+        inx
+        dey
+        bne     EDG2
+        jsr     FNENDR
+        inc     CDIDX
+        lda     CDIDX
+        cmp     #EDGROWS
+        bcc     EDG1
+        rts
+
+; EDCARE -- the caret under the cursor's column. EDCCLR -- blank the caret
+; row the cursor is leaving.
+EDCARE: jsr     EDCROW
+        lda     EDCOL
+        clc
+        adc     #EDCOL0
+        jsr     FNSPC
+        lda     #'^'
+        jsr     FNCHR
+        jmp     FNENDR
+EDCCLR: jsr     EDCROW
+        jmp     FNENDR          ; an empty row composes as all spaces
+EDCROW: lda     EDROW
+        asl     a
+        clc
+        adc     #EDROW0+1
+        jmp     FNROWA
+
+; EDDRAW -- the whole keyboard.
+EDDRAW: jsr     FNCLS
+        lda     #EDROWT
+        ldx     #(NSTITL)&$FF
+        ldy     #(NSTITL)>>8
+        jsr     FNSROW
+        jsr     EDGRID
+        jsr     EDCARE
+        jsr     EDVAL
+        jsr     EDLENR
+        lda     #EDROWH
+        ldx     #(NSHINT)&$FF
+        ldy     #(NSHINT)>>8
+        jmp     FNSROW
+
+; ---------------------------------------------------------------------------
+; The menu, over the middle of the keyboard: a title and three items, with
+; '>' on the selection for the cartridge's red bar. LEFT or SELECT again
+; closes it.
+EMKEY:  lda     CDINP
+        and     #IN_UP
+        beq     EMK1
+        lda     CDSEL
+        beq     EMK9
+        dec     CDSEL
+        jmp     EMDRAW
+EMK1:   lda     CDINP
+        and     #IN_DOWN
+        beq     EMK2
+        lda     CDSEL
+        cmp     #EDMITEMS-1
+        bcs     EMK9
+        inc     CDSEL
+        jmp     EMDRAW
+EMK2:   lda     CDINP
+        and     #IN_SEL|IN_LEFT
+        bne     EMCLOSE
+        lda     CDINP
+        and     #IN_FIRE
+        beq     EMK9
+        lda     CDSEL
+        beq     EMOK
+        cmp     #1
+        beq     EMNO
+; CLEAR: empty the scratch, and back to the keyboard.
+        lda     #FP_RST
+        sta     FNRSEL+FH_PATHO
+        lda     #0
+        sta     EDLEN
+EMCLOSE: lda    #0
+        sta     EDMENU
+        jmp     EDDRAW
+EMK9:   rts
+
+; ACCEPT, but only a name C's get_username() would take: two to eight
+; characters. Anything else beeps and stays.
+EMOK:   lda     EDLEN
+        cmp     #NAMEMIN
+        bcc     EMERR
+        lda     #PBNAME         ; the scratch becomes the name
+        jsr     FNWSEL
+        lda     #FP_COMMIT
+        sta     FNRSEL+FH_PATHO
+        lda     EDLEN
+        sta     CDNLEN
         jsr     AKWRITE         ; best effort: the table works without it
+        jmp     NMDONE
+; CANCEL: the name was never touched. With no name yet there is nothing to go
+; back to, so it beeps.
+EMNO:   lda     CDNLEN
+        beq     EMERR
+        lda     #ENLOBBY
+        sta     CDENT
+        lda     #BANKLOB
+        jmp     CDGOTO
+EMERR:  jmp     EDERR
+
+EMDRAW: lda     #EDMROW
+        ldx     #(NSMENU)&$FF
+        ldy     #(NSMENU)>>8
+        jsr     FNSROW
+        lda     #0
+        sta     CDIDX
+EMD1:   lda     CDIDX
+        clc
+        adc     #EDMROW+1
+        jsr     FNROWA
+        lda     CDIDX
+        cmp     CDSEL
+        bne     EMD2
+        lda     #'>'
+        bne     EMD3            ; always
+EMD2:   lda     #' '
+EMD3:   jsr     FNCHR
+        ldx     CDIDX
+        lda     NSITEML,x
+        ldy     NSITEMH,x
+        tax
+        jsr     FNSETP
+        jsr     FNSTRA
+        jsr     FNENDR
+        inc     CDIDX
+        lda     CDIDX
+        cmp     #EDMITEMS
+        bne     EMD1
+        lda     #EDMROW+EDMITEMS+1
+        jsr     FNROWA          ; and a blank row under it
+        jmp     FNENDR
+
+; ---------------------------------------------------------------------------
+; Where the name goes once there is one.
 NMDONE: jsr     SRVSET
         bcc     NMTAB
 ; The lobby sat us down: straight to that table, as LJOIN does.
@@ -173,126 +446,6 @@ NMCLR:  lda     #2
         sta     CDENT
         lda     #BANKNET
         jmp     CDGOTO
-
-; NMGLYPH -- A = the character at grid cell CDSEL.
-NMGLYPH: ldx    CDSEL
-        lda     KCHARS,x
-        rts
-
-; ---------------------------------------------------------------------------
-; NMDRAW -- the whole keyboard.
-NMDRAW: lda     #RNTITL
-        jsr     FNROWA
-        ldx     #(NSTITL)&$FF
-        ldy     #(NSTITL)>>8
-        jsr     FNSETP
-        jsr     FNSTRA
-        jsr     FNENDR
-
-; What has been typed, rendered by the CARTRIDGE out of the buffer holding it.
-; The console cannot read that buffer back -- the page it is written through is
-; write-only -- so FB_PATH is the only way to see it at all.
-        lda     #PBNAME
-        jsr     FNWSEL
-        lda     #0
-        sta     FNRSEL+FH_BSL
-        sta     FNRSEL+FH_BSH
-        sta     FNRSEL+FH_BDH
-        lda     #RNNAME
-        sta     FNRSEL+FH_BDL
-        lda     #FNTCOL
-        sta     FNRSEL+FH_BCNT
-        lda     #FB_PATH
-        sta     FNRSEL+FH_BGO
-
-; The grid.
-        lda     #0
-        sta     CDIDX
-NMD1:   lda     CDIDX
-        clc
-        adc     #RNGRID
-        jsr     FNROWA
-        lda     CDIDX
-        asl     a
-        asl     a
-        sta     CDTMP           ; row * 4
-        asl     a               ; row * 8
-        clc
-        adc     CDTMP           ; row * 12
-        tax
-        ldy     #KGRIDW
-NMD2:   lda     KCHARS,x
-        sta     FNRSEL+FH_TCHR
-        inx
-        dey
-        bne     NMD2
-        jsr     FNENDR
-        inc     CDIDX
-        lda     CDIDX
-        cmp     #KGRIDH
-        bne     NMD1
-
-        lda     #RNCTRL
-        jsr     FNROWA
-        ldx     #(NSCTRL)&$FF
-        ldy     #(NSCTRL)>>8
-        jsr     FNSETP
-        jsr     FNSTRA
-        jsr     FNENDR
-
-; The cursor. A whole-row red bar says WHICH ROW, and this row says which cell
-; in it -- there is no inverse video on this machine and no per-cell colour,
-; so one highlight cannot say both.
-        lda     #RNPICK
-        jsr     FNROWA
-        lda     #'>'
-        jsr     FNCHR
-        lda     CDSEL
-        cmp     #KCELLS
-        bcs     NMD3
-        jsr     NMGLYPH
-        jsr     FNCHR
-        lda     #'<'
-        jsr     FNCHR
-        jmp     NMD4
-NMD3:   sec
-        sbc     #KCELLS
-        asl     a
-        asl     a               ; four bytes a control word
-        tax
-        ldy     #4
-NMD3A:  lda     NSCTLW,x
-        sta     FNRSEL+FH_TCHR
-        inx
-        dey
-        bne     NMD3A
-NMD4:   jsr     FNENDR
-
-; Which row the bar is on.
-        lda     CDSEL
-        cmp     #KCELLS
-        bcc     NMD5
-        lda     #RNCTRL
-        sta     CDBAR
-        jmp     NMD6
-NMD5:   ldx     #0
-NMD5A:  cmp     #KGRIDW
-        bcc     NMD5B
-        sec
-        sbc     #KGRIDW
-        inx
-        jmp     NMD5A
-NMD5B:  txa
-        clc
-        adc     #RNGRID
-        sta     CDBAR
-NMD6:   lda     #RNFOOT
-        jsr     FNROWA
-        ldx     #(NSFOOT)&$FF
-        ldy     #(NSFOOT)>>8
-        jsr     FNSETP
-        jsr     FNSTRA
-        jmp     FNENDR
 
 ; ---------------------------------------------------------------------------
 ; AKOPEN -- OPEN_APPKEY with mode A. Returns 0 if the adapter took it.
@@ -408,20 +561,31 @@ AKREAD: lda     #AKMRD
         lda     #PBNAME
         jsr     FNWSEL
         jsr     FNWRST
-; A space is a '+', as the C client sends it: the lobby's keyboard offers
-; spaces, and a raw one in the URL ends the request.
-        ldx     #2
-        ldy     #NAMEMAX+1
-AKR1:   lda     FNRPLY,x
+; The length word says how much there is; NAMEMAX is all the server takes,
+; and a NUL inside it ends it too. A space is a '+', as the C client sends
+; it: the lobby's keyboard offers spaces, and a raw one in the URL ends the
+; request.
+        lda     FNRPLY+1
+        bne     AKRMAX
+        lda     FNRPLY+0
+        cmp     #NAMEMAX+1
+        bcc     AKRLEN
+AKRMAX: lda     #NAMEMAX
+AKRLEN: sta     CDNLEN
+        ldx     #0
+AKR1:   lda     FNRPLY+2,x
         beq     AKR3
         cmp     #' '
         bne     AKR2
         lda     #'+'
 AKR2:   sta     FNRSEL+FH_PATHC
         inx
-        dey
+        cpx     CDNLEN
         bne     AKR1
-AKR3:   lda     #0
+AKR3:   stx     CDNLEN
+        txa
+        beq     AKBAD           ; nothing before the NUL: type one
+        lda     #0
         rts
 AKBAD:  lda     #$FF
         rts
@@ -480,7 +644,8 @@ SRVSET: jsr     SRVREAD
         cpy     #0
         bne     SRVDEF
         ldx     #2
-SRV1:   cpx     CDTMP
+SRV1:   jsr     FNFCHK
+        cpx     CDTMP
         beq     SRV2
         lda     FNRPLY,x
         sta     FNRSEL+FH_PATHC
@@ -498,7 +663,8 @@ SRV2:   lda     #PBTABLE
         sec
         rts
 SRVDEF: ldy     #0
-SRVD1:  lda     UENDPT,y
+SRVD1:  jsr     FNFCHK          ; a few hundred cycles, after an appkey call
+        lda     UENDPT,y        ;   that may have run to the mark
         beq     SRVD2
         sta     FNRSEL+FH_PATHC
         iny
@@ -553,24 +719,18 @@ UTBL:   DB      "table="
 
         INCLUDE "../build/endpoint.inc"
 
-NSTITL: DB      "YOUR NAME",0
-NSCTRL: DB      "OK  DEL SPC",0
-NSCTLW: DB      "OK  DEL SPC "
-NSFOOT: DB      "FIRE PICKS",0
-; A-Z then 0-9: thirty-six cells in three rows of twelve, which is the one
-; shape that comes out even in this many columns.
-KCHARS: DB      "ABCDEFGHIJKL"
-        DB      "MNOPQRSTUVWX"
-        DB      "YZ0123456789"
-
-CDBGT:  DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK,CBLACK,CBLACK,CBLACK
-        DB      CBLACK,CBLACK,CBLACK
-        DB      CGREEN
+NSTITL: DB      " YOUR NAME",0
+NSLEN:  DB      " LEN ",0
+NSHINT: DB      " FIRE TYPES   SELECT: OK OR CANCEL",0
+NSMENU: DB      " YOUR NAME:",0
+NSITEML: DB     (NSOK)&$FF,(NSNO)&$FF,(NSCLR)&$FF
+NSITEMH: DB     (NSOK)>>8,(NSNO)>>8,(NSCLR)>>8
+NSOK:   DB      "ACCEPT",0
+NSNO:   DB      "CANCEL",0
+NSCLR:  DB      "CLEAR",0
 
         INCLUDE "cdlib.inc"
         INCLUDE "state.inc"
-        INCLUDE "cdisp.inc"
+        INCLUDE "cdisp36.inc"
 
         END

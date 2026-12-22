@@ -14,6 +14,7 @@
 --   DRIVE_LUA=emu/drive.lua ./run.sh 5card blank
 --
 -- Without DRIVE_LUA it boots to the lobby and sits there, which polls once.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 if os.getenv("DRIVE_LUA") then dofile(os.getenv("DRIVE_LUA")) end
 
 local FRAME = 1 / 59.92
@@ -25,7 +26,7 @@ local sp = manager.machine.devices[":maincpu"].spaces["program"]
 _G._blank = sp:install_write_tap(0x00, 0x00, "vsync", function(off, data, mask)
     if (data & 0x02) == 0 then return end          -- VSYNC going ON only
     local t = manager.machine.time:as_double()
-    local bank = sp:readv_u8(0x1F0E)
+    local bank = K36.bank()
     if last then
         local gap = t - last
         n = n + 1

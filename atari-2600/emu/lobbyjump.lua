@@ -15,6 +15,7 @@
 -- P2 Down, and pairs() order decided which one it kept. When it kept P2 the
 -- presses went nowhere, the lobby sat idle, and the test reported 108 presses
 -- and no jumps at all -- from a screen that bounces badly in front of a human.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 local JOY = ":joyport1:joy:JOY"
 
 local FRAME = 1 / 59.92
@@ -26,15 +27,7 @@ local down = port and port.fields["P1 Down"]
 local up   = port and port.fields["P1 Up"]
 if not down or not up then error("no " .. JOY .. " / P1 Up+Down") end
 
-local function inked()
-    local n = 0
-    for plane = 0, 5 do
-        for i = 0, 127, 3 do
-            if sp:readv_u8(0x1800 + plane * 128 + i) ~= 0 then n = n + 1 end
-        end
-    end
-    return n
-end
+local function inked() return K36.inked() end
 
 local blankframes = 0
 
@@ -47,15 +40,15 @@ _G._lj = sp:install_write_tap(0x00, 0x00, "vsync", function(off, data)
         hist[lines] = (hist[lines] or 0) + 1
         if lines > 266 then
             print(string.format("JUMP: %d lines at f%d, bank %d", lines, n,
-                                sp:readv_u8(0x1F0E)))
+                                K36.bank()))
         end
     end
     last = t
-    if n > 240 and sp:readv_u8(0x1F0E) == 0 and inked() < 12 then
+    if n > 240 and K36.bank() == 0 and inked() < 12 then
         blankframes = blankframes + 1
     end
     -- once the lobby is up, nudge the cursor every 20 frames
-    if n > 240 and sp:readv_u8(0x1F0E) == 0 then
+    if n > 240 and K36.bank() == 0 then
         -- ALTERNATE. Holding one direction walks the cursor to the end of a
         -- five-table list in four presses and every press after that is a
         -- no-op, so a down-only test reports four jumps and then silence.

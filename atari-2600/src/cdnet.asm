@@ -15,22 +15,16 @@
 ; not draw, and the rest was the transport waiting on ACKSEQ. Neither wait
 ; emits a VSYNC, so the picture did not go black so much as stop being a
 ; picture. net.inc now spends both of them in DFRAME instead, which redraws
-; the table out of the text planes the cartridge is still holding.
+; the table out of the rows the cartridge is still holding.
 ;
 ; So CDHASUI is still 0 -- there is nothing to COMPOSE here, and the renderer
-; and most of cdlib stay guarded out -- but cdisp.inc and a row-colour table
-; are in, and APPVBL is an RTS because a frame drawn from inside a transaction
-; must not start another one.
-;
-; The table below is the GAME screen's, and that is the whole reason the
-; drawing path is gated on CDREQ: this bank is entered from the lobby too, and
-; a bank has room for one CDBGT, not two.
+; and most of cdlib stay guarded out -- but cdisp36.inc is in, and APPVBL is
+; an RTS because a frame drawn from inside a transaction must not start
+; another one.
 
         CPU     6502
         INCLUDE "vcs.inc"
 
-PAD3    EQU     $81
-SAVSP   EQU     $82
 
         INCLUDE "fujinet.inc"
         INCLUDE "cddefs.inc"
@@ -51,6 +45,7 @@ CDHASNET EQU    1               ; it is the only bank that issues requests
 ; through, which is invisible because they happen on a screen change.
 NENTRY: lda     #2
         sta     VBLANK
+        jsr     FNFCHK          ; the bank that sent us may have run to the mark
 
         lda     CDENT
         cmp     #ENTABLE
@@ -121,27 +116,10 @@ NLEAVE: lda     #RQLEAVE
 ; re-enter APICALL through its own settle loop.
 APPVBL: rts
 
-; ---------------------------------------------------------------------------
-; CDBGT -- the background of each row. A copy of cdgame.asm's, because the
-; only screen this bank ever draws is the table: NFRAME draws for RQSTATE and
-; RQMOVE, which are the two requests the game bank issues, and spins blind for
-; the lobby's RQTABLE and RQLEAVE. Keep the two tables identical.
-CDBGT:  DB      CBLACK                          ; 0   the pot and your purse
-        DB      CBLACK,CBLACK                   ; 1-2   seat 0 -- you
-        DB      CDARK,CDARK                     ; 3-4   seat 1
-        DB      CBLACK,CBLACK                   ; 5-6   seat 2
-        DB      CDARK,CDARK                     ; 7-8   seat 3
-        DB      CBLACK,CBLACK                   ; 9-10  seat 4
-        DB      CDARK,CDARK                     ; 11-12 seat 5
-        DB      CBLACK,CBLACK                   ; 13-14 seat 6
-        DB      CDARK,CDARK                     ; 15-16 seat 7
-        DB      CBLACK,CBLACK,CBLACK,CBLACK     ; 17-20 the bottom bar
-        DB      CGREEN                          ; 21    back to the felt
-
         INCLUDE "cdlib.inc"
         INCLUDE "net.inc"
         INCLUDE "url.inc"
         INCLUDE "state.inc"
-        INCLUDE "cdisp.inc"
+        INCLUDE "cdisp36.inc"
 
         END

@@ -19,9 +19,9 @@
 -- soft_reset RE-RUNS this script, so every bit of state lives in _G or the
 -- harness restarts with the machine and waits forever for a reset it has
 -- already done.
+local K36 = dofile((os.getenv("CDEMU") or ".") .. "/k36.lua")
 
 local ACKSEQ = 0x1F00
-local BANK   = 0x1F0E
 
 _G._rt = _G._rt or { n = 0, phase = "warm", before = nil }
 
@@ -37,7 +37,7 @@ _G._reset = _G._reset or emu.add_machine_frame_notifier(function()
         t.before = sp:readv_u8(ACKSEQ)
         if t.before == 0 then return end        -- nothing has talked yet
         say("ACKSEQ is %02X before the reset, bank %d",
-            t.before, sp:readv_u8(BANK))
+            t.before, K36.bank())
         t.phase = "after"
         t.n = 0
         manager.machine:soft_reset()
@@ -50,7 +50,7 @@ _G._reset = _G._reset or emu.add_machine_frame_notifier(function()
         local now = sp:readv_u8(ACKSEQ)
         local want = (t.before % 255) + 1       -- 0 is reserved: 255 wraps to 1
         say("ACKSEQ is %02X after the reset (want %02X), bank %d",
-            now, want, sp:readv_u8(BANK))
+            now, want, K36.bank())
         manager.machine.video:snapshot()
         if now == want then
             say("PASS -- the sequence came from the cartridge, not from RAM")
